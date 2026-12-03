@@ -2360,9 +2360,9 @@ wheels = [
 
 [[package]]
 name = "pydevd-pycharm"
-version = "263.8311.32"
+version = "263.8311.121"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a5/69/ee16771dd800a91fae70b604057f364c47dd589dceae09cc68fa4d3ffbbb/pydevd_pycharm-263.8311.32.tar.gz", hash = "sha256:5d03bd6b24ca1f9b21a6f0f7d42f3b00e2e6952ab2397a015af5281c250e23d4", size = 7637153, upload-time = "2026-11-20T12:41:51.813Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ab/02/b63ad26aa9e15edf3ae73749e35a387af8d56013779f872df3365ca2b475/pydevd_pycharm-263.8311.121.tar.gz", hash = "sha256:5ec789b8ee9507687198e6be4631e88125b54ac852edc6ed17f843d2c20175c9", size = 7637245, upload-time = "2026-11-30T11:43:05.657Z" }
 
 [[package]]
 name = "pydot"
@@ -2876,7 +2876,7 @@ docs = [
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.5" },
     { name = "properdocs", specifier = ">=1.6.7" },
 ]
-ide = [{ name = "pydevd-pycharm", specifier = "==263.8311.32" }]
+ide = [{ name = "pydevd-pycharm", specifier = "==263.8311.121" }]
 stories = [{ name = "python-dbusmock", specifier = ">=0.32" }]
 test = [
     { name = "pytest", specifier = ">=9.1.1" },
