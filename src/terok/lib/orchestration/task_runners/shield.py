@@ -9,6 +9,10 @@ container starts — it honours ``shield.down_on_task_run`` on creation and
 restart path's pre-start companion: it recomputes the container's policy
 bundle from the *current* roster and project config so a resumed container
 enforces today's tiers, not the ones frozen at creation.
+[`task_shield_reload`][terok.lib.orchestration.task_runners.shield.task_shield_reload]
+gives a task that keeps running the same tiers without the restart, and
+[`task_shield_rules`][terok.lib.orchestration.task_runners.shield.task_shield_rules]
+reads back what they came to in the kernel.
 
 The shield's hub socket is keyed on the **container UUID**, not the
 operator-facing name —
@@ -36,8 +40,10 @@ from ...core.config import (
     get_shield_disable_firewall_no_protection,
     make_sandbox_config,
 )
+from ...core.projects import load_project
 from ...core.task_display import dns_tier_label
 from ...util.logging_utils import timed_phase
+from ..tasks import container_name, load_task_meta
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -231,6 +237,92 @@ def _current_shield_tiers(project: ProjectConfig) -> dict[str, tuple[str, ...]]:
     }
 
 
+def task_shield_reload(project_name: str, task_id: str) -> ShieldState:
+    """Apply the project's current shield policy to a task's container now; return its posture.
+
+    The reload gives a running task what its next restart would, without the
+    restart: the tiers today's roster and project config author reach shield
+    through sandbox's ``Sandbox.shield_reload``.  Shield writes the task's
+    policy bundle again, resolves every name afresh, and rebuilds the running
+    ruleset from it in the posture the container holds — a reload never
+    raises, drops or disengages the shield.
+    So an entry added to ``shield.allow`` opens, and a removed one closes,
+    while the task keeps running.  What the task was granted outside
+    ``project.yml`` follows a restart too: its runtime overlay stays, a live
+    break-glass override ends.
+
+    Returns the posture kept.  ``OFFLINE`` says the container is stopped:
+    the policy waits for its next start, which composes it anyway.
+
+    Raises:
+        SystemExit: The project or the task is not there, or the task has
+            never run.
+        RuntimeError: The task was created without the shield, the kill
+            switch is set, or the running ruleset is not one shield
+            recognises.  Nothing was changed.
+        ValueError: Shield refuses an entry of the policy.  Nothing was
+            changed.
+    """
+    project, cname, task_dir = _task_container(project_name, task_id)
+    if not ShieldManager(task_dir).state_dir.is_dir():
+        raise RuntimeError(
+            f"task {task_id} was created without the shield: it has no policy to reload"
+        )
+    from .container import _sandbox
+
+    with timed_phase(f"shield[{cname}]: reload policy"):
+        return _sandbox(project).shield_reload(
+            cname,
+            task_dir,
+            runtime=_rt.launch_runtime_arg(project),
+            **_current_shield_tiers(project),
+        )
+
+
+def shield_reload_summary(task_id: str, posture: ShieldState) -> str:
+    """What a reload did for task *task_id*, worded for the posture it kept — on every surface."""
+    if posture is ShieldState.OFFLINE:
+        return f"Task {task_id} is not running: its next start applies the policy"
+    if posture is ShieldState.QUARANTINE:
+        return (
+            f"Shield policy written for task {task_id}: it is quarantined, "
+            "and its ruleset stays as it is"
+        )
+    return f"Shield policy reloaded for task {task_id}: the shield stays {posture.value}"
+
+
+def task_shield_rules(project_name: str, task_id: str) -> str:
+    """A task's shield posture and the nft ruleset in force: what ``terok shield rules`` prints.
+
+    The posture first, then shield's whole table as ``nft`` lists it — the
+    chains, and the sets with the addresses they hold now.  It answers why a
+    destination is refused or reached, and whether a policy change arrived.
+    A read: it works under the kill switch, and on a stopped container says
+    that there are no rules.
+
+    Raises:
+        SystemExit: The task has no container.
+    """
+    _, cname, task_dir = _task_container(project_name, task_id)
+    manager = task_shield_manager(task_dir)
+    rules = manager.rules(cname).strip() or f"No rules found for {cname}"
+    return f"State: {manager.state(cname).value}\n{rules}"
+
+
+def _task_container(project_name: str, task_id: str) -> tuple[ProjectConfig, str, Path]:
+    """A task's project, container name and task directory.
+
+    Raises:
+        SystemExit: The project or the task is not there, or the task has
+            never run and so has no container.
+    """
+    project = load_project(project_name)
+    meta, _ = load_task_meta(project.name, task_id)
+    if not (mode := meta.get("mode")):
+        raise SystemExit(f"Task {task_id} of project {project.name} has never run: no container")
+    return project, container_name(project.name, mode, task_id), project.tasks_root / str(task_id)
+
+
 def _stop_container_best_effort(project: ProjectConfig, cname: str) -> None:
     """Stop *cname*, swallowing every error.
 
@@ -333,5 +425,8 @@ __all__ = [
     "_apply_shield_policy",
     "_refresh_shield_tiers",
     "resolve_container_uuid",
+    "shield_reload_summary",
     "task_shield_manager",
+    "task_shield_reload",
+    "task_shield_rules",
 ]

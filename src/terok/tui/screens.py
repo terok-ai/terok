@@ -2362,6 +2362,13 @@ class TaskDetailsScreen(screen.Screen[str | None]):
             )
             options.append(
                 Option(
+                    "shield reload \\[p]olicy (apply project.yml now, keep the posture)",
+                    id="shield_reload",
+                )
+            )
+            options.append(Option("shield rul\\[e]s (the nft ruleset in force)", id="shield_rules"))
+            options.append(
+                Option(
                     "shield \\[h]arvest and promote (what this task reached for)",
                     id="shield_harvest",
                 )
@@ -2458,6 +2465,8 @@ class TaskDetailsScreen(screen.Screen[str | None]):
             "u": "followup",
             "n": "rename",
             "b": "shield_bypass",
+            "p": "shield_reload",
+            "e": "shield_rules",
             "h": "shield_harvest",
             "m": "clearance_mute",
             "v": "shield_interactive",

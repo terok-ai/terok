@@ -608,6 +608,50 @@ def test_dispatch_runtime_error_prints_message(
     assert "No IPs allowed" in err.getvalue()
 
 
+@pytest.mark.parametrize(
+    ("posture", "words"),
+    [
+        pytest.param(ShieldState.UP, "the shield stays up", id="running"),
+        pytest.param(ShieldState.OFFLINE, "its next start applies the policy", id="stopped"),
+    ],
+)
+def test_dispatch_reload_applies_the_policy_and_says_what_it_came_to(
+    shield_parser: argparse.ArgumentParser, posture: ShieldState, words: str
+) -> None:
+    """``shield reload <project> <task>`` reloads that task and prints the library's summary."""
+    args = shield_parser.parse_args(["shield", "reload", "proj", "1"])
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", return_value=posture) as reload,
+        patch("sys.stdout", new_callable=StringIO) as out,
+    ):
+        assert dispatch(args)
+
+    reload.assert_called_once_with("proj", "1")
+    assert "task 1" in out.getvalue().lower()
+    assert words in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        pytest.param(RuntimeError("shield is disabled"), id="runtime"),
+        pytest.param(ValueError("a port is enforced on one host"), id="policy-entry"),
+    ],
+)
+def test_dispatch_reload_reports_a_refusal_and_exits_nonzero(refusal: Exception) -> None:
+    """A refusal is one ``Error:`` line on stderr, like every other shield verb's."""
+    args = argparse.Namespace(cmd="shield", shield_cmd="reload", project_name="proj", task_id="1")
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", side_effect=refusal),
+        patch("sys.stderr", new_callable=StringIO) as err,
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        dispatch(args)
+
+    assert exc_info.value.code == 1
+    assert err.getvalue() == f"Error: {refusal}\n"
+
+
 @patch("terok.lib.integrations.sandbox.ShieldHooks.install")
 def test_install_hooks_dispatch(mock_install: MagicMock) -> None:
     """``shield install-hooks`` delegates to ``ShieldHooks.install()``."""

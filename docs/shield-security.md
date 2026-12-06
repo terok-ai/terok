@@ -297,11 +297,11 @@ shield:
       on your own network is reached the same way.
     - **Such an entry is pinned.**  An entry with a port, or one that leads
       to a private address, does not follow DNS.  The shield resolves its
-      name on the host when the task starts or restarts, and accepts
-      exactly the addresses it found; when the name moves, restart the
-      task.  Whoever answers for the name on the host decides where it
-      leads, so every pin is logged and audited as `pinned`, with its
-      addresses.
+      name on the host when the task starts, restarts or
+      [reloads](#reloading-the-policy-of-a-running-task), and accepts
+      exactly the addresses it found; when the name moves, reload.  Whoever
+      answers for the name on the host decides where it leads, so every pin
+      is logged and audited as `pinned`, with its addresses.
 - **`shield.override`** entries sit *above* the security-deny — the only
   way to reach a host terok deliberately denies, such as a vault-relayed
   provider endpoint.  An override reaches a private (RFC 1918) address
@@ -332,7 +332,8 @@ shield:
 
 The policy tiers are recomputed from the current roster and project
 config on every launch **and every plain restart**, so config edits reach
-a stopped task the next time it starts.
+a stopped task the next time it starts.  A running task takes them with a
+[reload](#reloading-the-policy-of-a-running-task).
 
 > **Migration note (0.9):** terok tasks compose no shield profile.  Move
 > hosts from a customized profile under `~/.config/terok/shield/profiles`
@@ -341,6 +342,34 @@ a stopped task the next time it starts.
 > vault-protected provider endpoint needs a `shield.override` entry (with
 > its auditable reason and expiry), because allows compose below the
 > security-deny, which always wins.
+
+### Reloading the Policy of a Running Task
+
+An edit to `project.yml` — a new `shield.allow` entry, another egress set —
+reaches a running task with a reload, without a restart:
+
+```bash
+terok shield reload <project> <task>
+```
+
+A reload gives the task the policy its next restart would give it.  It
+composes the tiers from today's roster and project config, resolves every
+name again, and rebuilds the task's ruleset.  The shield keeps its posture
+— up stays up, down stays down — and an open
+[bypass window](#the-bypass-window-a-timed-allow-all) keeps the time it had
+left.  A reload does to the overrides what a restart does: a live
+`terok shield override` grant ends, and an authored override revoked live
+with `--off` comes back.  The task's own runtime allows and denies stay.
+Connections already established run on: the ruleset accepts established
+traffic ahead of every tier.  On a stopped task a reload writes the policy
+for the next start.
+
+In the TUI it is `p` on the task's action list — *reload policy*.  `e` on
+the same list — *rules* — shows the nft ruleset in force on the task: its
+posture, the chains, and the sets with the addresses they hold now.  It is
+the text `terok shield rules <project> <task>` prints.  Read it to see what
+a policy came to: a pinned `shield.allow` entry shows in the
+`pinned_allow_*` and `pinned_port_allow_*` sets.
 
 ### Breaking Glass on a Running Task
 
@@ -669,7 +698,8 @@ its next start, and also reaches the task it came from: live while that task
 runs (a break-glass through the kernel-timed t10 set, until its expiry), so you
 see the effect at once; a stopped one gets it at its next start, like every
 other task.  Other running tasks of the project are left alone until they
-restart.  A target held by the task's own runtime deny has that
+restart or are [reloaded](#reloading-the-policy-of-a-running-task).  A
+target held by the task's own runtime deny has that
 deny lifted too — live, or for the task's next start — since no project grant
 reaches past it.  Every result says what took effect now and what waits for a
 next start.

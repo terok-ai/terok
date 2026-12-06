@@ -258,6 +258,8 @@ if _HAS_TEXTUAL:
         "shield_disengaged": "_action_shield_disengaged",
         "shield_up": "_action_shield_up",
         "shield_bypass": "_action_shield_bypass",
+        "shield_reload": "_action_shield_reload",
+        "shield_rules": "_action_shield_rules",
         "shield_harvest": "_action_shield_harvest",
         "clearance_mute": "_action_clearance_mute",
         "clearance_unmute": "_action_clearance_unmute",

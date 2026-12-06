@@ -8,10 +8,11 @@ Commands that need a container take positional ``project_name task_id``
 (same convention as ``terok task …``), which are resolved to a
 container name + task directory for the registry handler.
 
-Four subcommands are terok's own, registered by hand beside the registry's:
+Five subcommands are terok's own, registered by hand beside the registry's:
 ``install-hooks``; ``sets``, the egress-set chooser; ``promote``, which
-reviews a task's harvest and moves one target into policy; and ``export``,
-which writes a project's harvests as the JSON a user group gets sent.
+reviews a task's harvest and moves one target into policy; ``export``,
+which writes a project's harvests as the JSON a user group gets sent; and
+``reload``, which applies the project's current policy to a running task.
 """
 
 from __future__ import annotations
@@ -588,6 +589,19 @@ def _handle_export(args: argparse.Namespace) -> None:
     )
 
 
+def _handle_reload(project_name: str, task_id: str) -> None:
+    """Apply the project's current policy to the task, and say which posture it keeps."""
+    from terok.lib.api.shield import shield_reload_summary, task_shield_reload
+
+    task_id = resolve_task_id(project_name, task_id)
+    try:
+        posture = task_shield_reload(project_name, task_id)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print(shield_reload_summary(task_id, posture))
+
+
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Register the ``shield`` subcommand group from the registry."""
     p = subparsers.add_parser("shield", help="Manage egress firewall (terok-shield)")
@@ -647,6 +661,22 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     )
     _register_promote(sub)
     _register_export(sub)
+    _register_reload(sub)
+
+
+def _register_reload(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register ``reload`` — terok's own: the policy it applies is terok's to compose."""
+    from ._completers import add_project_name, add_task_id
+
+    reload_p = sub.add_parser(
+        "reload",
+        help=(
+            "Apply the project's current policy to a running task, without a restart; "
+            "the shield keeps its posture"
+        ),
+    )
+    add_project_name(reload_p, help="Project name")
+    add_task_id(reload_p, help="Task ID")
 
 
 def _register_promote(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -759,6 +789,10 @@ def dispatch(args: argparse.Namespace) -> bool:
 
     if cmd_name == "export":
         _handle_export(args)
+        return True
+
+    if cmd_name == "reload":
+        _handle_reload(args.project_name, args.task_id)
         return True
 
     cmd_lookup = {cmd.name: cmd for cmd in _resolved_commands() if not shield_standalone_only(cmd)}

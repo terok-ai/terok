@@ -437,7 +437,7 @@ class RawShieldProjectSection(BaseModel):
             "Extra hosts allowed at egress (shield's t40 project-allow tier): a domain "
             "name, an IP address or a CIDR.  ``host:port`` allows that port only, TCP "
             "and UDP.  A host on your own network is reached too: shield resolves such "
-            "an entry when the task starts or restarts, and allows "
+            "an entry when the task starts, restarts or reloads its policy, and allows "
             "the addresses it finds"
         ),
     )

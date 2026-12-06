@@ -1982,6 +1982,10 @@ launch:
 - **A task needs a host on your own network:** list it in the project's
   `shield.allow`, as `host` or `host:port` — see
   [Per-Project Allow and Break-Glass Override](shield-security.md#per-project-allow-and-break-glass-override)
+- **A shield edit in `project.yml` should reach a running task:**
+  `terok shield reload <project> <task>` applies it without a restart, and
+  `terok shield rules <project> <task>` shows the ruleset in force — see
+  [Reloading the Policy of a Running Task](shield-security.md#reloading-the-policy-of-a-running-task)
 - **Too many Allow/Deny prompts:** `services.clearance: mute` (or `off`), per
   project or in `config.yml`, stops asking while the firewall keeps refusing
   — see [Muting the Prompts](shield-security.md#muting-the-prompts-not-the-shield)
