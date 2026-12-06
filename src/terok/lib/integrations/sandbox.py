@@ -22,7 +22,8 @@ break-glass did (``AllowResult``, ``OverrideRevocation``, and the
 task reached for (``HarvestReport`` of ``HarvestEntry`` rows, classified by
 the ``TIER_*`` standing and ``REMEDY_*`` remedies), what the live ruleset
 reads (``ShieldReading`` of a ``ShieldState``), what a degraded DNS tier pins
-(``RotationRisk``), and shield's own target grammar (``validate_target``).
+(``RotationRisk``), and shield's own target grammar (``validate_target``,
+and ``validate_project_allow`` for what the project-allow tier holds).
 ``ClearanceMode`` is the ``services.clearance`` vocabulary sandbox owns.
 
 Foundation-layer symbols (``ConfigStack`` / ``ConfigScope`` /
@@ -169,6 +170,7 @@ if TYPE_CHECKING:
         systemd_creds_available as systemd_creds_available,
         systemd_creds_has_tpm2 as systemd_creds_has_tpm2,
         validate_passthrough_args as validate_passthrough_args,
+        validate_project_allow as validate_project_allow,
         validate_target as validate_target,
         yaml_update_section as yaml_update_section,
         yellow as yellow,
@@ -202,6 +204,7 @@ _LAZY: dict[str, str] = {
     "TIER_OPERATOR_DENY": "terok_sandbox",
     "TIER_PRIVATE": "terok_sandbox",
     "TIER_SECURITY": "terok_sandbox",
+    "validate_project_allow": "terok_sandbox",
     "validate_target": "terok_sandbox",
     "ApplyPendingResult": "terok_sandbox",
     "BackupRef": "terok_sandbox",
@@ -343,6 +346,7 @@ __all__ = [
     "TIER_OPERATOR_DENY",
     "TIER_PRIVATE",
     "TIER_SECURITY",
+    "validate_project_allow",
     "validate_target",
     "ApplyPendingResult",
     "BackupRef",

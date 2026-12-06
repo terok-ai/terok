@@ -31,6 +31,7 @@ from terok.lib.domain.project_state import get_project_state
 from terok.lib.util.yaml import load as yaml_load
 from tests.test_utils import project_env, write_project
 from tests.testfs import MOCK_BASE
+from tests.testnet import GATE_PORT, PRIVATE_LAN_IP, SSH_PORT, TEST_NET_CIDR
 
 
 def project_yaml(
@@ -814,6 +815,51 @@ class TestProject:
             ("api.example.org", _date(2099, 12, 31)),
             ("api2.example.org", _date(2099, 6, 30)),
         ]
+
+    def test_shield_allow_holds_a_host_with_its_port(self) -> None:
+        """``shield.allow`` takes what shield's project-allow tier takes, a port included."""
+        entries = (
+            f"buildbox.lan.example:{SSH_PORT}",
+            f"{PRIVATE_LAN_IP}:{SSH_PORT}",
+            PRIVATE_LAN_IP,
+            f"localhost:{GATE_PORT}",
+            "*.corp.example",
+        )
+        yaml_text = project_yaml("proj-shield-ports") + (
+            "shield:\n  allow:\n" + "".join(f'    - "{entry}"\n' for entry in entries)
+        )
+        with project_env(yaml_text, project_name="proj-shield-ports"):
+            assert load_project("proj-shield-ports").shield_allow == entries
+
+    @pytest.mark.parametrize(
+        ("entry", "words"),
+        [
+            pytest.param(f"*.corp.example:{SSH_PORT}", "a wildcard names none", id="wildcard-port"),
+            pytest.param(f"{TEST_NET_CIDR}:{SSH_PORT}", "not on a subnet", id="subnet-port"),
+            pytest.param("localhost", "needs an explicit port", id="bare-localhost"),
+            pytest.param("two words.example", "invalid target", id="no-host"),
+        ],
+    )
+    def test_shield_allow_entry_shield_would_refuse_fails_the_load(
+        self, entry: str, words: str
+    ) -> None:
+        """An entry shield would refuse at launch fails the load instead, naming its key."""
+        yaml_text = project_yaml("proj-shield-badallow") + (
+            f'shield:\n  allow:\n    - pypi.org\n    - "{entry}"\n'
+        )
+        with project_env(yaml_text, project_name="proj-shield-badallow"):
+            with pytest.raises(SystemExit, match=f"shield → allow → 1: .*{words}"):
+                load_project("proj-shield-badallow")
+
+    def test_shield_override_with_a_port_fails_the_load_and_names_shield_allow(self) -> None:
+        """An override opens the whole host: a port is refused, never read and dropped."""
+        yaml_text = project_yaml("proj-shield-ovport") + (
+            "shield:\n  override:\n"
+            f'    - host: "buildbox.lan.example:{SSH_PORT}"\n      reason: testing\n'
+        )
+        with project_env(yaml_text, project_name="proj-shield-ovport"):
+            with pytest.raises(SystemExit, match=r"override → 0 → host: .*shield\.allow holds"):
+                load_project("proj-shield-ovport")
 
     def test_shield_sets_load_and_default(self) -> None:
         """``shield.sets`` loads as authored, ``recommended`` included; unset stays ``None``."""

@@ -234,6 +234,18 @@ def test_a_refusal_names_the_route_that_is_open(standing: str, words: str) -> No
         task.manager.allow.assert_not_called()
 
 
+def test_a_private_range_refusal_points_at_shield_allow() -> None:
+    """A host on the operator's network is kept by a hand-written entry; the review says so."""
+    with _task([_entry(PRIVATE_LAN_IP, standing="private")]) as task:
+        before = task.path.read_text(encoding="utf-8")
+        with pytest.raises(PromotionRefused, match=r"write it into the project's shield\.allow"):
+            promote_egress(_NAME, _TASK, PRIVATE_LAN_IP, REMEDY_PROJECT)
+        assert task.path.read_text(encoding="utf-8") == before
+
+    assert "write it into shield.allow" in tier_heading(TIER_PRIVATE)
+    assert "shield.allow" not in tier_heading(TIER_SECURITY)
+
+
 def test_an_override_is_refused_for_what_nothing_but_the_allowlist_refuses() -> None:
     """Least privilege: a t40 miss never escalates above the security tier."""
     with _task([_entry(_HOST)]):

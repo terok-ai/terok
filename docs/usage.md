@@ -1979,6 +1979,9 @@ launch:
   reviews what the egress firewall refused (or, under `shield down`, would
   have) and moves what the task needed into policy — see
   [Promoting What a Task Needed](shield-security.md#promoting-what-a-task-needed)
+- **A task needs a host on your own network:** list it in the project's
+  `shield.allow`, as `host` or `host:port` — see
+  [Per-Project Allow and Break-Glass Override](shield-security.md#per-project-allow-and-break-glass-override)
 - **Too many Allow/Deny prompts:** `services.clearance: mute` (or `off`), per
   project or in `config.yml`, stops asking while the firewall keeps refusing
   — see [Muting the Prompts](shield-security.md#muting-the-prompts-not-the-shield)

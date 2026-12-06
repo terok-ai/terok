@@ -83,6 +83,18 @@ def test_registry_is_read_only() -> None:
         EGRESS_SETS["new-set"] = ("new.example.org",)  # type: ignore[index]
 
 
+def test_a_selection_resolves_by_origin_for_the_two_tiers_it_feeds(corp_set: Path) -> None:
+    """The built-in sets and the operator's own resolve apart; together they are the selection."""
+    selection = ("python", "corp", "node")
+
+    built_in = resolve_egress_sets(selection, None, origin=BUILT_IN_ORIGIN)
+    own = resolve_egress_sets(selection, None, origin=USER_ORIGIN)
+
+    assert built_in == EGRESS_SETS["python"] + EGRESS_SETS["node"]
+    assert own == _CORP_HOSTS
+    assert set(resolve_egress_sets(selection, None)) == set(built_in) | set(own)
+
+
 def test_recommended_never_includes_user_sets(corp_set: Path) -> None:
     """``recommended`` is the built-in sets only: a user set is granted by name alone."""
     assert selected_egress_sets((RECOMMENDED_SET,)) == tuple(EGRESS_SETS)
@@ -354,6 +366,21 @@ def test_normalize_egress_host_accepts_shields_grammar(given: str, expected: str
 def test_normalize_egress_host_rejects_what_is_not_one_host(host: str) -> None:
     with pytest.raises(ValueError):
         normalize_egress_host(host)
+
+
+@pytest.mark.parametrize("host", [f"pypi.org:{HTTPS_PORT}", f"{TEST_IP}:{HTTPS_PORT}"])
+def test_a_port_is_refused_by_name_and_sent_to_shield_allow(host: str) -> None:
+    """A set or an override holds no port: the refusal says so and names the list that does."""
+    with pytest.raises(ValueError, match="carries a port.*shield.allow"):
+        normalize_egress_host(host)
+
+
+def test_a_port_in_a_user_set_file_fails_with_its_line(corp_set: Path) -> None:
+    """A port in a set file is an error at its line, never a host with the port dropped."""
+    corp_set.write_text(f"pypi-mirror.corp.example\nbuildbox.corp.example:{HTTPS_PORT}\n")
+
+    with pytest.raises(SystemExit, match=r"line 2: .*carries a port"):
+        egress_set_hosts("corp", None)
 
 
 @pytest.mark.parametrize("name", ["python", "recommended", "none", "Corp", "-corp", "a_b"])

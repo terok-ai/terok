@@ -29,7 +29,10 @@ project; one the security tier refuses — a vault-relayed provider host above
 all — or one in a private range takes an override or nothing; and the
 hard-deny floor (link-local, cloud metadata, the host's own loopback) takes
 nothing at all.  An override for a vault-relayed host gives direct reach
-only: agents keep relaying their keys through the vault.
+only: agents keep relaying their keys through the vault.  A host in a
+private range that is meant to stay reachable belongs in ``shield.allow``,
+which the operator writes by hand — no promotion puts it there, and the
+review says so where it offers the override.
 
 Every promotion takes its target from the task's own harvest, which keeps the
 verb a review of evidence rather than a general allowlist editor.  A project,
@@ -159,7 +162,10 @@ _TIER_HEADINGS: dict[str, str] = {
         "Refused by the security tier — break-glass only, with a reason and an expiry "
         "(agents keep relaying keys through the vault)"
     ),
-    TIER_PRIVATE: "In a private network range — break-glass only, with a reason and an expiry",
+    TIER_PRIVATE: (
+        "In a private network range — to keep a host, write it into shield.allow; "
+        "from here, break-glass only, with a reason and an expiry"
+    ),
     TIER_HARD_DENY: (
         "Hard-deny floor (link-local, cloud metadata, the host's own loopback) — never promoted"
     ),
@@ -248,15 +254,16 @@ class EgressCandidate:
                 f"{target} is in the hard-deny floor (link-local, cloud metadata): nothing "
                 "reaches it, not even a break-glass override"
             )
-        if self.tier in (TIER_SECURITY, TIER_PRIVATE):
-            where = (
-                "is refused by the security tier"
-                if self.tier == TIER_SECURITY
-                else "is in a private network range"
-            )
+        if self.tier == TIER_SECURITY:
             return (
-                f"{target} {where}: only a break-glass override reaches it, with a reason "
-                "and an expiry"
+                f"{target} is refused by the security tier: only a break-glass override "
+                "reaches it, with a reason and an expiry"
+            )
+        if self.tier == TIER_PRIVATE:
+            return (
+                f"{target} is in a private network range: no promotion allows it for good — "
+                "write it into the project's shield.allow to keep it, or break glass with a "
+                "reason and an expiry"
             )
         if self.tier == TIER_OPERATOR_DENY:
             return (
@@ -1069,7 +1076,7 @@ class _Grants:
     """What a project's configuration grants at its tasks' next start, by where it comes from."""
 
     allow: tuple[tuple[str, tuple[str, ...]], ...]
-    """The t40 sources — the git upstream host, each enabled set, ``shield.allow``."""
+    """The allow sources — the git upstream host, each enabled set, ``shield.allow``."""
     override: tuple[str, ...]
     """The ``shield.override`` hosts still within their expiry — t10, above every deny."""
 

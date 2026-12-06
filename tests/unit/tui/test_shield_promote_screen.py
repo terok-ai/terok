@@ -535,6 +535,20 @@ async def test_a_break_glass_is_confirmed_before_anything_is_written(engine: Mag
 
 
 @pytest.mark.asyncio
+async def test_a_private_range_break_glass_names_shield_allow_as_the_way_to_keep_it(
+    engine: MagicMock,
+) -> None:
+    """The confirm says an override opens every port, and where a kept host or one port goes."""
+    app = _Host(_form(_candidate(PRIVATE_LAN_IP, TIER_PRIVATE)))
+    async with app.run_test() as pilot:
+        await _break_glass(pilot, app)
+        message = " ".join(str(app.screen.query_one("#confirm-message", Static).render()).split())
+
+    assert "opens every port" in message
+    assert "write it into shield.allow instead (host or host:port)" in message
+
+
+@pytest.mark.asyncio
 async def test_a_declined_break_glass_writes_nothing(engine: MagicMock) -> None:
     """Cancel on the confirm leaves the form open and the policy untouched."""
     app = _Host(_form(_candidate(PRIVATE_LAN_IP, TIER_PRIVATE)))

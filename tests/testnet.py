@@ -95,6 +95,9 @@ TEST_NET_CIDR = "198.51.100.0/24"
 HTTPS_PORT = 443
 """The HTTPS port — where most harvested egress goes."""
 
+SSH_PORT = 22
+"""The SSH port — the one port of a LAN host a project allow typically holds."""
+
 ALT_HTTPS_PORT = 8443
 """A second TLS port, so a merged harvest entry has more than one port to join."""
 

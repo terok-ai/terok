@@ -213,7 +213,12 @@ def _break_glass_message(
             "which relays their keys.  They still will: the override adds a direct route past it.",
         ]
     elif candidate.tier == TIER_PRIVATE:
-        lines += ["", "It is in a private network range: the override opens every port on it."]
+        lines += [
+            "",
+            "It is in a private network range: the override opens every port on it.  To keep "
+            "the host, or to hold it to one port, write it into shield.allow instead "
+            "(host or host:port).",
+        ]
     lines += [
         "",
         "The override is written to project.yml with its reason and expiry.",

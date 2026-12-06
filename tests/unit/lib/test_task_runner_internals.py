@@ -21,6 +21,7 @@ from terok.lib.orchestration.task_runners.config import _apply_unrestricted_env,
 from terok.lib.orchestration.task_runners.container import _run_container
 from tests.test_utils import captured_runspec
 from tests.testfs import MOCK_BASE, MOCK_TASK_DIR
+from tests.testnet import PRIVATE_LAN_IP, SSH_PORT
 
 # ── _str_to_bool ─────────────────────────────────────────
 
@@ -699,10 +700,17 @@ def test_compose_shield_tiers_empty_without_upstream() -> None:
     assert _compose_shield_tiers(project) == ((), ())
 
 
-def test_compose_shield_tiers_folds_in_curated_sets() -> None:
-    """``shield.sets`` resolves into t40 between the git host and custom allows."""
+def test_a_built_in_set_is_filed_under_t30_and_never_under_t40() -> None:
+    """A set terok ships reaches public destinations only: its hosts follow the roster's in t30.
+
+    Shield pins a t40 entry to a private address, so t40 holds only what the
+    operator wrote — here the git remote host and the custom allow.
+    """
     from terok.lib.core.egress_sets import EGRESS_SETS, OS_PACKAGES_SET
-    from terok.lib.orchestration.task_runners.container import _compose_shield_tiers
+    from terok.lib.orchestration.task_runners.container import (
+        _compose_shield_tiers,
+        _shipped_allow,
+    )
 
     picked = next(n for n in EGRESS_SETS if n != OS_PACKAGES_SET)
     project = _tier_project(
@@ -710,12 +718,34 @@ def test_compose_shield_tiers_folds_in_curated_sets() -> None:
         shield_sets=(picked,),
         shield_allow=("pypi.org",),
     )
+    roster = SimpleNamespace(provider_allow=("telemetry.example", EGRESS_SETS[picked][0]))
 
     project_allow, _ = _compose_shield_tiers(project)
 
-    assert project_allow[0] == "github.com"  # git remote host stays first
-    assert set(EGRESS_SETS[picked]) <= set(project_allow)
-    assert "pypi.org" in project_allow  # custom shield.allow rides along
+    assert project_allow == ("github.com", "pypi.org")
+    # The roster's hosts first, then the set's, each host once.
+    assert _shipped_allow(project, roster) == ("telemetry.example", *EGRESS_SETS[picked])
+
+
+def test_an_own_set_is_filed_under_t40_with_what_the_operator_wrote() -> None:
+    """The operator's own set is theirs like ``shield.allow``: t40, where a LAN host is reached."""
+    from terok.lib.core.config import egress_sets_dir
+    from terok.lib.orchestration.task_runners.container import (
+        _compose_shield_tiers,
+        _shipped_allow,
+    )
+
+    egress_sets_dir().mkdir(parents=True, exist_ok=True)
+    (egress_sets_dir() / "lab.txt").write_text("buildbox.lan.example\n", encoding="utf-8")
+    project = _tier_project(
+        shield_sets=("lab", "python"),
+        shield_allow=(f"{PRIVATE_LAN_IP}:{SSH_PORT}",),
+    )
+
+    project_allow, _ = _compose_shield_tiers(project)
+
+    assert project_allow == ("buildbox.lan.example", f"{PRIVATE_LAN_IP}:{SSH_PORT}")
+    assert "buildbox.lan.example" not in _shipped_allow(project, SimpleNamespace(provider_allow=()))
 
 
 def test_compose_shield_tiers_unset_sets_author_no_curated_hosts() -> None:
@@ -733,17 +763,17 @@ def test_compose_shield_tiers_recommended_includes_family_repos() -> None:
     """``[recommended]`` grants every curated set, keyed on the image family."""
     from terok.lib.core.egress_sets import RECOMMENDED_SET
     from terok.lib.integrations.executor import package_repo_hosts
-    from terok.lib.orchestration.task_runners.container import _compose_shield_tiers
+    from terok.lib.orchestration.task_runners.container import _shipped_allow
 
     project = _tier_project(shield_sets=(RECOMMENDED_SET,), known_family="deb")
 
-    project_allow, _ = _compose_shield_tiers(project)
+    shipped = _shipped_allow(project, SimpleNamespace(provider_allow=()))
 
-    assert set(package_repo_hosts("deb")) <= set(project_allow)
+    assert set(package_repo_hosts("deb")) <= set(shipped)
     # An rpm-only repo host must not leak into a deb image's allow tier
     # through the os-packages set (the 'containers' set may still carry
     # registry hosts — pick a repo-only one).
-    assert "mirrors.fedoraproject.org" not in project_allow
+    assert "mirrors.fedoraproject.org" not in shipped
 
 
 def test_compose_shield_tiers_scp_style_remote() -> None:
@@ -848,6 +878,35 @@ class TestRefreshShieldTiers:
             project_allow=("github.com",),
             override=(),
         )
+
+    def test_refresh_files_the_built_in_sets_under_t30(self, tmp_path: Path) -> None:
+        """A restart files a built-in set where a launch does: in t30, after the roster's hosts."""
+        from terok.lib.core.egress_sets import EGRESS_SETS
+        from terok.lib.orchestration.task_runners.shield import _refresh_shield_tiers
+
+        (tmp_path / "shield").mkdir()
+        roster = MagicMock()
+        roster.compose_egress.return_value = SimpleNamespace(
+            deny_to_vault=(), provider_allow=("telemetry.example",)
+        )
+        project = self._project()
+        project.shield_sets = ("python",)
+        with (
+            patch(
+                "terok.lib.orchestration.task_runners.shield."
+                "get_shield_disable_firewall_no_protection",
+                return_value=False,
+            ),
+            patch("terok.lib.integrations.executor.AgentRoster") as roster_cls,
+            patch("terok.lib.core.config.exposed_credential_providers", return_value=frozenset()),
+            patch("terok.lib.orchestration.task_runners.container._sandbox") as sandbox,
+        ):
+            roster_cls.shared.return_value = roster
+            _refresh_shield_tiers(project, "ctr", tmp_path)
+
+        kwargs = sandbox.return_value.shield_refresh.call_args.kwargs
+        assert kwargs["provider_allow"] == ("telemetry.example", *EGRESS_SETS["python"])
+        assert kwargs["project_allow"] == ("github.com",)
 
     def test_refresh_carries_override_expiry_for_the_kernel(self, tmp_path: Path) -> None:
         """A restart hands shield the same ``%expires`` lines a launch does (decision C)."""
@@ -1042,6 +1101,41 @@ class TestRunContainer:
             f"api.x.example %expires={until.isoformat()}",
             "api.y.example",
         )
+
+    def test_launch_files_the_built_in_sets_under_t30(self) -> None:
+        """A launch hands the executor the roster's projection with the built-in sets in t30.
+
+        The security tier rides along untouched, and t40 holds only the
+        operator's own entry.
+        """
+        from terok.lib.core.egress_sets import EGRESS_SETS
+        from terok.lib.integrations.executor import EgressProjection
+
+        project = self._make_project()
+        project.shield_sets = ("python",)
+        project.shield_allow = ("buildbox.lan.example",)
+        with patch(
+            "terok.lib.orchestration.task_runners.container._agent_runner"
+        ) as sandbox_factory:
+            _run_container(
+                broker_context=BrokerContext("test", "task", "default"),
+                task_id="t1",
+                cname="test-ctr",
+                image="alpine:latest",
+                env={},
+                volumes=[],
+                project=project,
+                task_dir=MOCK_TASK_DIR,
+                egress=EgressProjection(
+                    deny_to_vault=("api.vendor.example",), provider_allow=("telemetry.example",)
+                ),
+            )
+        kwargs = sandbox_factory.return_value.launch_prepared.call_args.kwargs
+        assert kwargs["egress"] == EgressProjection(
+            deny_to_vault=("api.vendor.example",),
+            provider_allow=("telemetry.example", *EGRESS_SETS["python"]),
+        )
+        assert kwargs["project_allow"] == ("buildbox.lan.example",)
 
     def test_allow_debugger_forwarded_to_launch_prepared(self) -> None:
         """``allow_debugger`` reaches ``launch_prepared``; default is False."""

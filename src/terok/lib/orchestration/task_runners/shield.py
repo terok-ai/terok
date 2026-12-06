@@ -189,31 +189,46 @@ def _refresh_shield_tiers(project: ProjectConfig, cname: str, task_dir: Path) ->
         return
     if not ShieldManager(task_dir).state_dir.is_dir():
         return
-    from terok.lib.integrations.executor import AgentRoster
+    from .container import _sandbox
 
-    from ...core.config import exposed_credential_providers
-    from .container import _compose_shield_tiers, _sandbox
-
-    egress = AgentRoster.shared().compose_egress(
-        exposed_credential_providers=exposed_credential_providers()
-    )
-    project_allow, override = _compose_shield_tiers(project)
     with timed_phase(f"shield[{cname}]: refresh policy bundle"):
         try:
             _sandbox(project).shield_refresh(
                 cname,
                 task_dir,
                 runtime=_rt.launch_runtime_arg(project),
-                security_deny=egress.deny_to_vault,
-                provider_allow=egress.provider_allow,
-                project_allow=project_allow,
-                override=override,
+                **_current_shield_tiers(project),
             )
         except (RuntimeError, ValueError) as exc:
             raise SystemExit(
                 f"Shield policy refresh failed for {cname}: {exc}\n"
                 f"The container was left untouched."
             ) from exc
+
+
+def _current_shield_tiers(project: ProjectConfig) -> dict[str, tuple[str, ...]]:
+    """The four shield tiers as today's roster and project config author them.
+
+    The inputs a launch uses, keyed by the keyword sandbox takes each tier
+    under: t20 and the roster's share of t30 from the current roster
+    projection, the rest of t30 from the built-in sets the project selects,
+    t40 and t10 from what the operator wrote.
+    """
+    from terok.lib.integrations.executor import AgentRoster
+
+    from ...core.config import exposed_credential_providers
+    from .container import _compose_shield_tiers, _shipped_allow
+
+    egress = AgentRoster.shared().compose_egress(
+        exposed_credential_providers=exposed_credential_providers()
+    )
+    project_allow, override = _compose_shield_tiers(project)
+    return {
+        "security_deny": egress.deny_to_vault,
+        "provider_allow": _shipped_allow(project, egress),
+        "project_allow": project_allow,
+        "override": override,
+    }
 
 
 def _stop_container_best_effort(project: ProjectConfig, cname: str) -> None:
