@@ -1003,7 +1003,7 @@ class TaskActionsMixin(_MixinBase):
         pid, tid = self.current_project_name, self.current_task.task_id
         try:
             rules = await asyncio.to_thread(task_shield_rules, pid, tid)
-        except (SystemExit, Exception) as exc:  # noqa: BLE001 - a read: shown, never raised
+        except (SystemExit, Exception) as exc:  # noqa: BLE001 - a read; shown instead of raised
             self.notify(f"Could not read the shield rules of task {tid}: {exc}", severity="error")
             return
         await self.push_screen(TextViewScreen(rules, title=f"Shield rules — task {tid}"))
