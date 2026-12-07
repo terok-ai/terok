@@ -643,6 +643,17 @@ def test_a_private_range_refusal_from_the_shield_points_at_the_project() -> None
     assert "policy reload" in str(refused.value)
 
 
+def test_a_private_range_refusal_under_the_tasks_own_deny_says_the_deny_stays() -> None:
+    """Shield refuses the allow before it lifts anything: no project grant reaches that task."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        with pytest.raises(PromotionRefused, match="keeps its own runtime deny") as refused:
+            promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in str(refused.value)
+    assert "break-glass override" in str(refused.value)
+    assert "promote it to the project" not in str(refused.value)
+
+
 def test_the_kill_switch_refusal_propagates() -> None:
     """A disabled shield opens nothing, and says so — it is no promotion refusal."""
     with _task([_entry(_HOST)]) as task:
@@ -1057,6 +1068,46 @@ def test_a_project_promotion_a_private_address_refuses_live_still_holds_in_the_f
     (warning,) = result.warnings
     assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
     assert "its next start or policy reload" in warning
+
+
+def test_a_project_promotion_leaves_the_tasks_own_deny_of_a_private_address() -> None:
+    """Shield refuses the allow that would lift the deny, so the grant never reaches that task:
+    the result must not promise it a next start or a reload."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "warning" and not result.live
+    (warning,) = result.warnings
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
+    assert f"keeps its own runtime deny of {_HOST}" in warning
+    assert "break-glass override" in warning
+    assert "picks it up" not in warning
+
+
+def test_a_lift_that_did_not_land_names_the_deny_and_what_lifts_it() -> None:
+    """The deny stands, so no start or reload brings the grant in; an allow for the task lifts it.
+    Only a private-range refusal is the deny that no allow lifts."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = RuntimeError("podman gone")
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "podman gone" in warning
+    assert f"while its own runtime deny of {_HOST} stands" in warning
+    assert f"promote {_HOST} to the task to lift the deny" in warning
+    assert "picks it up" not in warning and "break-glass" not in warning
+
+
+def test_a_lift_that_took_no_address_names_the_deny_too() -> None:
+    """Shield records the allow only for an address the ruleset took: the deny stands."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, ips=(), live=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "took none of" in warning
+    assert f"while its own runtime deny of {_HOST} stands" in warning
+    assert "picks the grant up" not in warning
 
 
 @pytest.mark.parametrize("destination", [REMEDY_PROJECT, REMEDY_SET, REMEDY_OVERRIDE])

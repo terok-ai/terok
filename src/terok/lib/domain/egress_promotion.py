@@ -610,6 +610,8 @@ def _promote_to_task(
             "past the security tier"
         ) from refusal
     except PrivateRangeRefusal as refusal:
+        if candidate.tier == TIER_OPERATOR_DENY:
+            raise PromotionRefused(_own_deny_stays(task, target, refusal)) from refusal
         raise PromotionRefused(
             f"{refusal.cause}: an allow for one task opens no private address — if the host "
             "is yours, promote it to the project, and the task takes it at its next start or "
@@ -812,7 +814,11 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     (the grant joins that task's runtime overlay and stays with it).  A
     stopped task needs nothing — it starts with the project's grant — unless
     its own runtime deny holds the target: that deny sits above any project
-    grant, so it is lifted in the task's overlay for its next start.
+    grant, so it is lifted in the task's overlay for its next start.  Where
+    the lift does not land, the deny stands, and the result must not promise
+    the task a grant its next start would bring: a deny of a target in a
+    private range is never lifted
+    ([`_own_deny_stays`][terok.lib.domain.egress_promotion._own_deny_stays]).
     """
     target = candidate.target
     lift = candidate.tier == TIER_OPERATOR_DENY
@@ -822,6 +828,10 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
         return _Applied(
             notes=(f"Task {task.label} is not running: it picks it up at its next start.",)
         )
+    deny_stands = (
+        f"while its own runtime deny of {target} stands, no restart or policy reload brings "
+        f"the grant in — promote {target} to the task to lift the deny"
+    )
     try:
         granted = task.manager.allow(task.container, target)
     except SecurityTierRefusal as refusal:
@@ -832,22 +842,18 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             )
         )
     except RuntimeError as exc:
-        return _Applied(
-            warnings=(
-                f"Not applied to task {task.label} now ({exc}); it picks it up at its next "
-                "start or policy reload.",
-            )
-        )
+        if lift and isinstance(exc, PrivateRangeRefusal):
+            return _Applied(warnings=(f"{_own_deny_stays(task, target, exc)}.",))
+        waits = deny_stands if lift else "it picks it up at its next start or policy reload"
+        return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
     if not granted.live:
         return _Applied(
             notes=(f"Lifted task {task.label}'s own deny of {target} from its next start.",)
         )
     if not granted.ips:
+        waits = deny_stands if lift else "it picks the grant up at its next start or policy reload"
         return _Applied(
-            warnings=(
-                f"The running task {task.label} took none of {target}'s addresses; it picks "
-                "the grant up at its next start or policy reload.",
-            )
+            warnings=(f"The running task {task.label} took none of {target}'s addresses; {waits}.",)
         )
     lifted = " — its own deny of it is lifted" if lift else ""
     return _Applied(
@@ -856,6 +862,21 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             "it stays in that task's runtime overlay.",
         ),
         live=True,
+    )
+
+
+def _own_deny_stays(task: _TaskContext, target: str, refusal: PrivateRangeRefusal) -> str:
+    """What a promotion says when the task's own runtime deny holds a target in a private range.
+
+    A live allow is what lifts a runtime deny, and shield refuses one for a
+    private address before it changes anything.  So the deny stays in the
+    task's runtime overlay, through every restart and policy reload, and
+    holds the target there whatever the project grants.
+    """
+    return (
+        f"{refusal.cause}, and a live allow lifts no deny of a private address: task "
+        f"{task.label} keeps its own runtime deny of {target}, through a restart and a policy "
+        "reload too — only a break-glass override reaches it from that task"
     )
 
 

@@ -428,6 +428,13 @@ nothing; a refusal says so where a silent grant would not.  Write the host
 into [`shield.allow`](#per-project-allow-and-break-glass-override) and
 [reload](#reloading-the-policy-of-a-running-task) the task's policy.
 
+The refusal comes before anything changes, so it leaves your own runtime
+deny of such a target in place too.  No allow lifts that deny: it holds the
+target on that task through every restart and policy reload, whatever the
+project allows, and only a
+[break-glass override](#breaking-glass-on-a-running-task) reaches the target
+from that task.
+
 ---
 
 ## The Bypass Window — a Timed Allow-All
@@ -725,7 +732,9 @@ other task.  Other running tasks of the project are left alone until they
 restart or are [reloaded](#reloading-the-policy-of-a-running-task).  A
 target held by the task's own runtime deny has that
 deny lifted too — live, or for the task's next start — since no project grant
-reaches past it.  Every result says what took effect now and what waits for a
+reaches past it.  A deny of a target in a private range is the exception:
+[no allow lifts it](#live-allows-stop-at-the-security-tier), and the result
+says so.  Every result says what took effect now and what waits for a
 next start or a policy reload.  A `--to task` promotion of a name that has
 come to resolve to a private address is refused, as every
 [live allow](#live-allows-stop-at-the-security-tier) of one is: promote it to
