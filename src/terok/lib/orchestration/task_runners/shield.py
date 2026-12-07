@@ -242,10 +242,10 @@ def task_shield_reload(project_name: str, task_id: str) -> ShieldState:
 
     The reload gives a running task what its next restart would, without the
     restart: the tiers today's roster and project config author reach shield
-    through sandbox's ``Sandbox.shield_reload``.  Shield writes the task's
-    policy bundle again, resolves every name afresh, and rebuilds the running
-    ruleset from it in the posture the container holds — a reload never
-    raises, drops or disengages the shield.
+    through [`Sandbox.shield_reload`][terok_sandbox.Sandbox.shield_reload].
+    Shield writes the task's policy bundle again, resolves every name afresh,
+    and rebuilds the running ruleset from it in the posture the container
+    holds — a reload never raises, drops or disengages the shield.
     So an entry added to ``shield.allow`` opens, and a removed one closes,
     while the task keeps running.  What the task was granted outside
     ``project.yml`` follows a restart too: its runtime overlay stays, a live
