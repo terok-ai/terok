@@ -304,11 +304,11 @@ shield:
       port opens that port on exactly the addresses it found.  An entry
       without a port is pinned for the private addresses it found: its
       public addresses stay an ordinary allow, which follows DNS on the
-      `dnsmasq-live` tier.  A pin does not follow DNS, and it holds one
-      name: when the name moves, reload, and list a host below it by its
-      own name.  Whoever answers for the name on the host decides where it
-      leads, so every pin is logged and audited as `pinned`, with its
-      addresses.
+      `dnsmasq-live` tier.  A pin does not follow DNS, and it opens the
+      addresses of the entry's own name alone: when the name moves,
+      reload, and list a host at another address by its own name.  Whoever
+      answers for the name on the host decides where it leads, so every
+      pin is logged and audited as `pinned`, with its addresses.
 - **`shield.override`** entries sit *above* the security-deny — the only
   way to reach a host terok deliberately denies, such as a vault-relayed
   provider endpoint.  An override reaches a private (RFC 1918) address
