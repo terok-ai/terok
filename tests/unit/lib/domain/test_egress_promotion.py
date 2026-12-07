@@ -530,7 +530,8 @@ def test_the_covered_note_names_the_grant_and_what_applies_it() -> None:
     with _task(refused, yml=_YML + "shield:\n  allow: [granted.example.org]\n"):
         review = review_egress(_NAME, _TASK)
     note = review.candidate("granted.example.org").covered_note  # type: ignore[union-attr]
-    assert note is not None and note.startswith("Already granted by shield.allow: ")
+    assert note is not None
+    assert note.startswith("Already granted by shield.allow: ")
     assert "Reload the task's shield policy, or restart the task." in note
     assert review.candidate("crates.io").covered_note is None  # type: ignore[union-attr]
 
@@ -1064,7 +1065,8 @@ def test_a_project_promotion_a_private_address_refuses_live_still_holds_in_the_f
         task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
         assert load_project(_NAME).shield_allow == (_HOST,)
-    assert result.severity == "warning" and not result.live
+    assert result.severity == "warning"
+    assert not result.live
     (warning,) = result.warnings
     assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
     assert "its next start or policy reload" in warning
@@ -1077,7 +1079,8 @@ def test_a_project_promotion_leaves_the_tasks_own_deny_of_a_private_address() ->
         task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
         assert load_project(_NAME).shield_allow == (_HOST,)
-    assert result.severity == "warning" and not result.live
+    assert result.severity == "warning"
+    assert not result.live
     (warning,) = result.warnings
     assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
     assert f"keeps its own runtime deny of {_HOST}" in warning
@@ -1095,7 +1098,8 @@ def test_a_lift_that_did_not_land_names_the_deny_and_what_lifts_it() -> None:
     assert "podman gone" in warning
     assert f"while its own runtime deny of {_HOST} stands" in warning
     assert f"promote {_HOST} to the task to lift the deny" in warning
-    assert "picks it up" not in warning and "break-glass" not in warning
+    assert "picks it up" not in warning
+    assert "break-glass" not in warning
 
 
 def test_a_lift_that_took_no_address_names_the_deny_too() -> None:
