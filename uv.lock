@@ -8,14 +8,15 @@ resolution-markers = [
 
 [[package]]
 name = "agent-client-protocol"
-version = "0.12.1"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
+    { name = "pydantic-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/95/2c28ca34e545ce0282e88272aa3a8abdf8f3f926a0492f567ea11acd071b/agent_client_protocol-0.12.1.tar.gz", hash = "sha256:9963ccb590ed96d7dc542c9c023e90676fc76b1c6562e21a9ee112f4fbcb0095", size = 130605, upload-time = "2026-08-16T14:08:22.545Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/36/d3b373c96fbfe5dd76ad70b25826b2017cf5ffe61df2a19d85e5947c0d0c/agent_client_protocol-1.1.0.tar.gz", hash = "sha256:1ef6932a0d95aed6bed4fc9680ce78f3d552780b7fe4704722a177a1ea445040", size = 204148, upload-time = "2026-11-26T00:49:55.969Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/21/61/0a2186c8ca53cf464767d4c4fb7fd9e23f48ce4547c2fa0d1c83a4d52410/agent_client_protocol-0.12.1-py3-none-any.whl", hash = "sha256:aaf3cc301ed87d9e2c4ccb91adfe1cd58784355f6ce7e513f50e7ca2391862ef", size = 85929, upload-time = "2026-08-16T14:08:21.307Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl", hash = "sha256:41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1", size = 134977, upload-time = "2026-11-26T00:49:54.504Z" },
 ]
 
 [[package]]
@@ -2864,7 +2865,7 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-executor", specifier = ">=0.5.1,<0.6.0" },
+    { name = "terok-executor", git = "https://github.com/sliwowitz/terok-executor.git?rev=feat%2Fpinned-allow" },
     { name = "terok-sandbox", git = "https://github.com/sliwowitz/terok-sandbox.git?rev=feat%2Fpinned-allow" },
     { name = "terok-shield", git = "https://github.com/sliwowitz/terok-shield.git?rev=feat%2Fpinned-allow" },
     { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
@@ -2924,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.1"
-source = { registry = "https://pypi.org/simple" }
+version = "0.5.2.dev549+g36b0adaf5"
+source = { git = "https://github.com/sliwowitz/terok-executor.git?rev=feat%2Fpinned-allow#36b0adaf5d01db82b7118f06789aef81ca99930f" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2937,15 +2938,11 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/11/3d/2f01dd5be441f77aaf6f2dfcff57e47dec838a67e82af489a2ab7d3cec5a/terok_executor-0.5.1.tar.gz", hash = "sha256:37cb3bfe1530d8c074fbd1ac45aa31954b4e7400552bc50e846866c732b532af", size = 719881, upload-time = "2026-11-17T03:28:51.662Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/f6/884b70020b9bde37f95d7eb7f7f55c3cc298c4f10432505d7358914b3fbe/terok_executor-0.5.1-py3-none-any.whl", hash = "sha256:4d8a207cd3bd0315246d2cf51ffc74e137720da30bfb4e3bad15b7b28f55cf73", size = 331182, upload-time = "2026-11-17T03:28:50.153Z" },
-]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2.dev554+g254051188"
-source = { git = "https://github.com/sliwowitz/terok-sandbox.git?rev=feat%2Fpinned-allow#254051188db86e809eb12157b09984b212cdb36a" }
+version = "0.7.2.dev559+gec5be2841"
+source = { git = "https://github.com/sliwowitz/terok-sandbox.git?rev=feat%2Fpinned-allow#ec5be2841682b1d777cda4915078d6fab412361e" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2964,8 +2961,8 @@ dependencies = [
 
 [[package]]
 name = "terok-shield"
-version = "0.10.1.dev430+g6b290a4a3"
-source = { git = "https://github.com/sliwowitz/terok-shield.git?rev=feat%2Fpinned-allow#6b290a4a31993d50fa76e5fe6ac1e0e2ee4ed46d" }
+version = "0.10.1.dev433+g1c0fbaedc"
+source = { git = "https://github.com/sliwowitz/terok-shield.git?rev=feat%2Fpinned-allow#1c0fbaedc0212c31a996dbe7596f4ee13b7b5933" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
