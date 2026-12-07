@@ -661,9 +661,15 @@ def _title(result: PromotionResult) -> str:
 
 
 def _timing(result: PromotionResult) -> str:
-    """When the promotion takes effect, in a few words."""
+    """When the promotion takes effect, in a few words.
+
+    A grant for one task waits for that task's start.  A project-wide one
+    reaches a task that keeps running through a policy reload as well.
+    """
     if result.live and result.next_start:
-        return "live on this task now; applies to every task at its next start"
+        return "live on this task now; applies to every task at its next start or policy reload"
     if result.live:
         return "live on this task now"
-    return "applies at next start"
+    if result.destination == REMEDY_TASK:
+        return "applies at next start"
+    return "applies at next start or policy reload"

@@ -588,7 +588,9 @@ async def test_a_result_is_announced_and_the_review_reloads_on_its_target(
 
     message, kwargs = app.notices[-1]
     assert message == "Added down.example.org to shield.allow"
-    assert kwargs["title"] == ("down.example.org → the project — applies at next start")
+    assert kwargs["title"] == (
+        "down.example.org → the project — applies at next start or policy reload"
+    )
     assert kwargs["severity"] == "information"
     assert engine.call_count == 2
     assert highlighted is not None and "down.example.org" in str(highlighted.prompt)
@@ -608,7 +610,7 @@ async def test_enabling_a_set_reloads_on_the_row_the_cursor_was_on(engine: Magic
         highlighted = screen.query_one("#harvest-list", OptionList).highlighted_option
 
     message, kwargs = app.notices[-1]
-    title = f"Egress set {_PYTHON.name} enabled — applies at next start"
+    title = f"Egress set {_PYTHON.name} enabled — applies at next start or policy reload"
     assert (message, kwargs["title"], kwargs["severity"]) == (title, title, "information")
     assert engine.call_count == 2
     assert highlighted is not None and "denied.example.org" in str(highlighted.prompt)
@@ -630,23 +632,23 @@ async def test_enabling_a_set_reloads_on_the_row_the_cursor_was_on(engine: Magic
         pytest.param(
             PromotionResult("a.example.org", REMEDY_PROJECT, live=True, next_start=True),
             "a.example.org → the project — live on this task now; applies to every "
-            "task at its next start",
+            "task at its next start or policy reload",
             id="project-live",
         ),
         pytest.param(
             PromotionResult("a.example.org", REMEDY_SET, set_name="corp", next_start=True),
-            "a.example.org → the egress set corp — applies at next start",
+            "a.example.org → the egress set corp — applies at next start or policy reload",
             id="user-set",
         ),
         pytest.param(
             PromotionResult(None, REMEDY_SET, set_name="python", next_start=True),
-            "Egress set python enabled — applies at next start",
+            "Egress set python enabled — applies at next start or policy reload",
             id="enabled-set",
         ),
         pytest.param(
             PromotionResult("a.example.org", REMEDY_OVERRIDE, live=True, next_start=True),
             "a.example.org → a break-glass override — live on this task now; "
-            "applies to every task at its next start",
+            "applies to every task at its next start or policy reload",
             id="override",
         ),
         pytest.param(
