@@ -2925,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2.dev549+g36b0adaf5"
-source = { git = "https://github.com/sliwowitz/terok-executor.git?rev=feat%2Fpinned-allow#36b0adaf5d01db82b7118f06789aef81ca99930f" }
+version = "0.5.2.dev552+g7a7fd4a95"
+source = { git = "https://github.com/sliwowitz/terok-executor.git?rev=feat%2Fpinned-allow#7a7fd4a95f1de97f5978d68ebfd11283f63eb209" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2941,8 +2941,8 @@ dependencies = [
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2.dev559+gec5be2841"
-source = { git = "https://github.com/sliwowitz/terok-sandbox.git?rev=feat%2Fpinned-allow#ec5be2841682b1d777cda4915078d6fab412361e" }
+version = "0.7.2.dev561+g64efc3f09"
+source = { git = "https://github.com/sliwowitz/terok-sandbox.git?rev=feat%2Fpinned-allow#64efc3f09d089c84f090e9989e980ff0e05ad6d6" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2961,8 +2961,8 @@ dependencies = [
 
 [[package]]
 name = "terok-shield"
-version = "0.10.1.dev433+g1c0fbaedc"
-source = { git = "https://github.com/sliwowitz/terok-shield.git?rev=feat%2Fpinned-allow#1c0fbaedc0212c31a996dbe7596f4ee13b7b5933" }
+version = "0.10.1.dev438+gb0c5094ba"
+source = { git = "https://github.com/sliwowitz/terok-shield.git?rev=feat%2Fpinned-allow#b0c5094ba535b15cf35f7c9295c2211810d81ff8" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
