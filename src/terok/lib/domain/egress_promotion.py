@@ -819,6 +819,9 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     the task a grant its next start would bring: a deny of a target in a
     private range is never lifted
     ([`_own_deny_stays`][terok.lib.domain.egress_promotion._own_deny_stays]).
+    A live allow that fails can fail after the lift: shield adds the
+    addresses, then reloads dnsmasq.  That result says the deny may still
+    stand, not that it does.
     """
     target = candidate.target
     lift = candidate.tier == TIER_OPERATOR_DENY
@@ -828,9 +831,9 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
         return _Applied(
             notes=(f"Task {task.label} is not running: it picks it up at its next start.",)
         )
-    deny_stands = (
-        f"while its own runtime deny of {target} stands, no restart or policy reload brings "
-        f"the grant in — promote {target} to the task to lift the deny"
+    lifts_it = (
+        f"no restart or policy reload brings the grant in — promote {target} to the task to "
+        "lift the deny"
     )
     try:
         granted = task.manager.allow(task.container, target)
@@ -844,14 +847,22 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     except RuntimeError as exc:
         if lift and isinstance(exc, PrivateRangeRefusal):
             return _Applied(warnings=(f"{_own_deny_stays(task, target, exc)}.",))
-        waits = deny_stands if lift else "it picks it up at its next start or policy reload"
+        waits = (
+            f"its own runtime deny of {target} may still stand, and while it does, {lifts_it}"
+            if lift
+            else "it picks it up at its next start or policy reload"
+        )
         return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
     if not granted.live:
         return _Applied(
             notes=(f"Lifted task {task.label}'s own deny of {target} from its next start.",)
         )
     if not granted.ips:
-        waits = deny_stands if lift else "it picks the grant up at its next start or policy reload"
+        waits = (
+            f"while its own runtime deny of {target} stands, {lifts_it}"
+            if lift
+            else "it picks the grant up at its next start or policy reload"
+        )
         return _Applied(
             warnings=(f"The running task {task.label} took none of {target}'s addresses; {waits}.",)
         )

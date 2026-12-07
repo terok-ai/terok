@@ -1088,15 +1088,17 @@ def test_a_project_promotion_leaves_the_tasks_own_deny_of_a_private_address() ->
     assert "picks it up" not in warning
 
 
-def test_a_lift_that_did_not_land_names_the_deny_and_what_lifts_it() -> None:
-    """The deny stands, so no start or reload brings the grant in; an allow for the task lifts it.
-    Only a private-range refusal is the deny that no allow lifts."""
+def test_a_live_allow_that_failed_says_the_deny_may_still_stand_and_what_lifts_it() -> None:
+    """Shield can fail once the deny is lifted, when dnsmasq does not reload: the result claims
+    neither state.  While the deny stands no start or reload brings the grant in, and an allow
+    for the task lifts it.  Only a private-range refusal is the deny that no allow lifts."""
     with _task([_entry(_HOST, standing="operator-deny")]) as task:
         task.manager.allow.side_effect = RuntimeError("podman gone")
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
     (warning,) = result.warnings
     assert "podman gone" in warning
-    assert f"while its own runtime deny of {_HOST} stands" in warning
+    assert f"its own runtime deny of {_HOST} may still stand, and while it does, no" in warning
+    assert f"runtime deny of {_HOST} stands" not in warning
     assert f"promote {_HOST} to the task to lift the deny" in warning
     assert "picks it up" not in warning
     assert "break-glass" not in warning
@@ -1110,7 +1112,8 @@ def test_a_lift_that_took_no_address_names_the_deny_too() -> None:
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
     (warning,) = result.warnings
     assert "took none of" in warning
-    assert f"while its own runtime deny of {_HOST} stands" in warning
+    assert f"while its own runtime deny of {_HOST} stands, no" in warning
+    assert f"promote {_HOST} to the task to lift the deny" in warning
     assert "picks the grant up" not in warning
 
 
