@@ -1191,11 +1191,12 @@ class _AllowSource:
 
         A target in a private range takes an entry shield pins: one the
         operator wrote, naming the target itself or a range wholly inside
-        private space.  A pin holds the addresses of the entry's own name, so
-        it admits no subdomain at a private address, and a port entry is
-        resolved once, so it admits no subdomain at all.  A whole-host entry
-        stays an ordinary allow beside its pin: on the live tier it admits
-        its subdomains at public addresses.
+        private space.  A pin holds the addresses of the entry's own name.
+        A name below it is reached only at one of those addresses, and the
+        names do not tell that, so no subdomain is matched in a private range
+        or against a port entry.  A whole-host entry stays an ordinary allow
+        beside its pin: on the live tier it admits its subdomains at public
+        addresses.
         """
         private = candidate.tier == TIER_PRIVATE
         if private and not self.own:
