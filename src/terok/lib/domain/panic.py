@@ -94,6 +94,7 @@ def execute_panic() -> PanicResult:
 
     start("lock", "", _write_panic_lock)
     start("supervisors", "", _kill_supervisors)
+    start("supervisors", "host-vault", _stop_host_vault_services)
     start("vault", "", _stop_vault)
     start("discovery", "", lambda: _discover_targets(runtime))
     while pending and time.monotonic() < deadline:
@@ -197,6 +198,13 @@ def _stop_vault() -> None:
     purge_passphrase_tiers(make_sandbox_config())
 
 
+def _stop_host_vault_services() -> list[tuple[str, str | None]]:
+    """Stop standalone signers independently of potentially hung container services."""
+    from terok.lib.integrations.sandbox import stop_host_vault_services
+
+    return stop_host_vault_services()
+
+
 def _record_success(result: PanicResult, kind: str, label: str, value: Any) -> None:
     """Collect completed actions, including individual supervisor failures."""
     match kind:
@@ -222,7 +230,7 @@ def _record_failure(result: PanicResult, kind: str, label: str, error: str) -> N
         case "kill":
             result.container_stop_errors.append((label, error))
         case "supervisors":
-            result.supervisor_errors.append(("*", error))
+            result.supervisor_errors.append((label or "*", error))
         case "vault":
             result.vault_error = error
         case "discovery":

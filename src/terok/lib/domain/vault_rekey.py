@@ -38,6 +38,7 @@ import os
 import signal
 import time
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,9 @@ _STATES_PINNING_THE_DB = ("running", "paused")
 
 #: Where the holder scan reads open file descriptors from.
 _PROC = Path("/proc")
+
+#: User services opt into this slice when they hold the shared vault open.
+_VAULT_SLICE = "terok-vault.slice"
 
 #: argv fingerprints of sandbox's own supervisor family — the module
 #: invocation (``python -P -m terok_sandbox supervise-child …``) and the
@@ -88,10 +92,11 @@ class DbHolder:
     owned: bool
     """``True`` when the argv marks it as sandbox's own supervisor family —
     the only holders [`terminate_stale_holders`][terok.lib.domain.vault_rekey.terminate_stale_holders]
-    will signal."""
+    will signal. Standalone host signers require stopping their service instead."""
     service: str | None = None
     """The supervisor service (``vault`` / ``signer`` / …) parsed from a
-    ``supervise-child`` argv, or ``None`` for anything else."""
+    ``supervise-child`` argv, a host-service label for standalone consumers,
+    or ``None`` for anything else."""
     task_label: str | None = None
     """The sidecar stem (e.g. ``alpaka-fedora-cli-v78t0``) that names the
     task the holder belongs to, or ``None`` when it can't be derived."""
@@ -184,6 +189,9 @@ def find_db_holders(cfg: SandboxConfig | None = None) -> tuple[DbHolder, ...]:
     ever remediate.  The scanning process itself is excluded: terok
     closes its own connections around each vault operation, and
     offering the operator a self-kill would be absurd.
+
+    Managed host services also count by their vault slice: process hardening
+    hides their file descriptors, but their cgroup membership remains readable.
     """
     db_prefix = str(_db_path(cfg))
     holders = []
@@ -191,8 +199,9 @@ def find_db_holders(cfg: SandboxConfig | None = None) -> tuple[DbHolder, ...]:
         pid = int(proc_dir.name)
         if pid == os.getpid():
             continue
-        if _holds_path_prefix(proc_dir, db_prefix):
-            holders.append(_describe_holder(pid))
+        host_service = _in_vault_slice(proc_dir)
+        if host_service or _holds_path_prefix(proc_dir, db_prefix):
+            holders.append(_describe_holder(pid, host_service=host_service))
     return tuple(holders)
 
 
@@ -287,13 +296,28 @@ def _holds_path_prefix(proc_dir: Path, prefix: str) -> bool:
     return False
 
 
-def _describe_holder(pid: int) -> DbHolder:
+def _in_vault_slice(proc_dir: Path) -> bool:
+    """Recognize same-user vault consumers even when hardening hides their FDs."""
+    try:
+        if proc_dir.stat().st_uid != os.getuid():
+            return False
+        groups = (proc_dir / "cgroup").read_text().splitlines()
+    except OSError:
+        return False
+    return any(_VAULT_SLICE in group.rsplit(":", 1)[-1].split("/") for group in groups)
+
+
+def _describe_holder(pid: int, *, host_service: bool = False) -> DbHolder:
     """Build the operator-facing row for one holder pid."""
     raw = b""
     with contextlib.suppress(OSError):
         raw = (_PROC / str(pid) / "cmdline").read_bytes()
     args = raw.split(b"\0")
     cmdline = raw.replace(b"\0", b" ").decode(errors="replace").strip() or "?"
+    if host_service or (b"ssh", b"serve") in pairwise(args):
+        # A service may restart a killed PID and reacquire the DB during rekey.
+        label = "host vault service" if host_service else "host SSH signer"
+        return DbHolder(pid=pid, cmdline=cmdline, owned=False, service=label)
     owned = any(mark in raw for mark in _OWNED_CMDLINE_MARKS)
     service, task_label = _parse_supervise_child(args)
     return DbHolder(pid=pid, cmdline=cmdline, owned=owned, service=service, task_label=task_label)

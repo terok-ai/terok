@@ -23,7 +23,7 @@ def emergency(monkeypatch, tmp_path):
     runtime.inventory.return_value = []
     monkeypatch.setattr(panic, "PodmanRuntime", lambda: runtime)
     monkeypatch.setattr(panic, "core_state_dir", lambda: tmp_path)
-    for name in ("_kill_supervisors", "_stop_vault", "_raise_shield"):
+    for name in ("_kill_supervisors", "_stop_host_vault_services", "_stop_vault", "_raise_shield"):
         monkeypatch.setattr(panic, name, MagicMock(return_value=[]))
     return runtime
 
@@ -93,8 +93,30 @@ def test_inventory_failure_does_not_skip_global_shutdown(emergency):
     result = panic.execute_panic()
     assert result.discovery_error == "runtime unavailable"
     panic._kill_supervisors.assert_called_once()
+    panic._stop_host_vault_services.assert_called_once()
     panic._stop_vault.assert_called_once()
     assert panic.is_panicked()
+
+
+def test_host_signer_shutdown_does_not_wait_for_container_supervisors(emergency, monkeypatch):
+    """A stuck supervisor manager cannot suppress the independent vault-service stop."""
+    release = threading.Event()
+    monkeypatch.setattr(panic, "_PANIC_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(panic, "_kill_supervisors", lambda: release.wait(5))
+    panic._stop_host_vault_services.return_value = [("terok-vault.slice", None)]
+    try:
+        result = panic.execute_panic()
+        assert result.supervisors_killed == ["terok-vault.slice"]
+        assert result.supervisor_errors[0][0] == "*"
+    finally:
+        release.set()
+
+
+def test_host_signer_stop_failure_is_identified(emergency):
+    """Report host-service shutdown failure separately from container supervisors."""
+    panic._stop_host_vault_services.side_effect = RuntimeError("manager unavailable")
+    result = panic.execute_panic()
+    assert result.supervisor_errors == [("host-vault", "manager unavailable")]
 
 
 @pytest.mark.parametrize("exception", [OSError, TimeoutError, RuntimeError, SystemExit])

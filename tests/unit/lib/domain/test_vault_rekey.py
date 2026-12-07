@@ -36,6 +36,7 @@ _SUPERVISOR_ARGV = (
     b"\0/home/op/.local/share/terok/sandbox/sidecar/alpaka-fedora-cli-v78t0.json\0"
 )
 _FOREIGN_ARGV = b"/usr/bin/sqlitebrowser\0/home/op/creds.db\0"
+_VAULT_CGROUP = "0::/terok.slice/terok-vault.slice/external-signer.service\n"
 
 
 @pytest.fixture
@@ -56,11 +57,20 @@ def fake_proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return proc
 
 
-def _add_process(proc: Path, pid: int, *, cmdline: bytes, holds: Path | None = None) -> None:
+def _add_process(
+    proc: Path,
+    pid: int,
+    *,
+    cmdline: bytes,
+    holds: Path | None = None,
+    cgroup: str | None = None,
+) -> None:
     """Materialise one fake process, optionally holding *holds* open."""
     pid_dir = proc / str(pid)
     (pid_dir / "fd").mkdir(parents=True)
     (pid_dir / "cmdline").write_bytes(cmdline)
+    if cgroup is not None:
+        (pid_dir / "cgroup").write_text(cgroup)
     if holds is not None:
         (pid_dir / "fd" / "4").symlink_to(holds)
 
@@ -122,6 +132,70 @@ class TestFindDbHolders:
         holders = find_db_holders(fake_vault)
 
         assert [(h.pid, h.owned) for h in holders] == [(99, False)]
+
+    @pytest.mark.parametrize(
+        "invocation",
+        [b"terok", b"terok-sandbox", b"python\0-m\0terok", b"python\0-m\0terok_sandbox"],
+    )
+    def test_host_signer_requires_service_stop_not_a_stale_pid_kill(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, invocation: bytes
+    ) -> None:
+        """Standalone signers are managed services, never orphaned task supervisors."""
+        _add_process(
+            fake_proc,
+            55,
+            cmdline=invocation + b"\0ssh\0serve\0",
+            holds=fake_vault.db_path,
+        )
+
+        holder = find_db_holders(fake_vault)[0]
+
+        assert not holder.owned
+        assert holder.service == "host SSH signer"
+        assert holder.summary == "pid 55 · host SSH signer"
+        with (
+            patch.object(vault_rekey, "wait_for_db_release", return_value=(holder,)),
+            patch.object(vault_rekey.os, "kill") as kill,
+        ):
+            assert terminate_stale_holders([holder], fake_vault) == (holder,)
+        kill.assert_not_called()
+
+    @pytest.mark.parametrize("invocation", [b"external-vault-launcher\0", b"terok\0ssh\0serve\0"])
+    def test_vault_slice_blocks_rekey_without_readable_fds(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, invocation: bytes
+    ) -> None:
+        """Hardened signers hide their FDs; their managed slice remains observable."""
+        _add_process(fake_proc, 66, cmdline=invocation, cgroup=_VAULT_CGROUP)
+
+        with patch.object(vault_rekey, "_holds_path_prefix", return_value=False) as inspect_fds:
+            holders = find_db_holders(fake_vault)
+
+        assert [(h.pid, h.owned, h.service) for h in holders] == [(66, False, "host vault service")]
+        inspect_fds.assert_not_called()
+
+    @pytest.mark.parametrize("slice_name", ["other-terok-vault.slice", "terok-vault.slice-backup"])
+    def test_similar_slice_names_are_not_managed_vault_services(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, slice_name: str
+    ) -> None:
+        """Only an exact cgroup path component declares a managed vault consumer."""
+        _add_process(
+            fake_proc,
+            66,
+            cmdline=_FOREIGN_ARGV,
+            cgroup=_VAULT_CGROUP.replace("terok-vault.slice", slice_name),
+        )
+
+        assert find_db_holders(fake_vault) == ()
+
+    def test_other_users_vault_slice_does_not_block_rekey(
+        self, fake_proc: Path, fake_vault: SimpleNamespace
+    ) -> None:
+        """A different user can independently run a signer under the same slice name."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        other_uid = os.getuid() + 1
+
+        with patch.object(vault_rekey.os, "getuid", return_value=other_uid):
+            assert find_db_holders(fake_vault) == ()
 
     def test_unrelated_fds_do_not_match(self, fake_proc: Path, fake_vault: SimpleNamespace) -> None:
         """Holding some other file is not holding the credentials DB."""

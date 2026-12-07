@@ -111,6 +111,19 @@ class TestLoadKeyRouting:
         routing = ssh_routing.load_key_routing()
         assert not any(p.startswith("%") for p in routing.projects)
 
+    def test_foreign_scopes_share_the_existing_assignment_editor(self, db):
+        """Populated application scopes are editable without creating fake projects."""
+        scopes = ("@computeMCP", "@computeMCP.freyja")
+        db.assignments.extend((scope, 1) for scope in scopes)
+
+        routing = ssh_routing.load_key_routing()
+
+        assert set(scopes) <= set(routing.projects)
+        assert {(scope, 1) for scope in scopes} <= routing.links
+        ssh_routing.link_key(scopes[1], 2)
+        ssh_routing.set_default_key(scopes[1], 2)
+        assert db.calls == [("assign", scopes[1], 2), ("default", scopes[1], 2)]
+
     def test_links_carry_every_edge(self, db):
         """The full edge set — including the infra edge — is returned verbatim."""
         routing = ssh_routing.load_key_routing()

@@ -562,6 +562,19 @@ several projects independently. The first assigned key becomes default;
 adding or renaming keys does not change it. Removing the default promotes
 the oldest remaining assignment. Comments never determine priority.
 
+Host applications can share vault keys through editable foreign scopes such as
+`@computeMCP` and `@computeMCP.freyja`, without creating fake projects:
+
+```bash
+terok ssh link '@computeMCP' --key-id 7
+```
+
+Populated foreign scopes appear in the same SSH routing TUI. The `%` prefix
+remains reserved for protected sandbox infrastructure. A host service can use
+`terok ssh serve` to expose ordinary scoped SSH-agent sockets, with an explicit
+fallback scope when the primary has no assignments; removing its last assignment
+restores that fallback. Dotted names alone do not imply inheritance.
+
 In the SSH routing TUI, press **p** to show the selected public key for
 copying, **n** to mint with an editable name, and **f** to make a linked key
 the selected scope's default. The default link is marked with `*`.

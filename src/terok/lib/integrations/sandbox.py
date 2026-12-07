@@ -168,6 +168,7 @@ if TYPE_CHECKING:
         sandbox_uninstall as sandbox_uninstall,
         selinux_install_script as selinux_install_script,
         stage_line as stage_line,
+        stop_host_vault_services as stop_host_vault_services,
         supervisor_liveness as supervisor_liveness,
         systemd_creds_available as systemd_creds_available,
         systemd_creds_has_tpm2 as systemd_creds_has_tpm2,
@@ -296,6 +297,7 @@ _LAZY: dict[str, str] = {
     "is_ssh_url": "terok_sandbox",
     "desktop_keyring_backend_available": "terok_sandbox",
     "kill_all_supervisors": "terok_sandbox.supervisor.install",
+    "stop_host_vault_services": "terok_sandbox",
     # Reached past the top level, like ``kill_all_supervisors``: sandbox has no
     # public reader for the mode a container last started under, which its
     # sidecar records.  Promote it in sandbox, then point this line there.
@@ -440,6 +442,7 @@ __all__ = [
     "is_ssh_url",
     "desktop_keyring_backend_available",
     "kill_all_supervisors",
+    "stop_host_vault_services",
     "load_sidecar",
     "make_stray_sidecar_check",
     "mint_gate_token",
