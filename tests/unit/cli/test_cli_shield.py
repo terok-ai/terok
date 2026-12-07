@@ -387,6 +387,18 @@ def test_dispatch_sets_writes_selection() -> None:
     writer.assert_called_once_with("proj", ("python", "git-hosting"))
 
 
+def test_dispatch_sets_says_what_brings_the_selection_to_a_task(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A running task takes the new selection at a restart or a policy reload."""
+    args = argparse.Namespace(
+        cmd="shield", shield_cmd="sets", project_name="proj", sets_selection="python"
+    )
+    with patch("terok.lib.api.set_project_shield_sets"):
+        assert dispatch(args)
+    assert "next start, restart or policy reload" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("token", "expected"),
     [

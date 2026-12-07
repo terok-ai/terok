@@ -17,8 +17,9 @@ surface is the [`ShieldManager`][terok_sandbox.ShieldManager] /
 registry has its own adapter, ``terok.lib.integrations.shield``.
 
 The manager's operator-facing values travel with it: what an allow or a
-break-glass did (``AllowResult``, ``OverrideRevocation``, and the
-``SecurityTierRefusal`` an allow of a security-tier host raises), what a
+break-glass did (``AllowResult``, ``OverrideRevocation``, and the two
+refusals an allow raises: ``SecurityTierRefusal`` for a security-tier host,
+``PrivateRangeRefusal`` for an address in a private range), what a
 task reached for (``HarvestReport`` of ``HarvestEntry`` rows, classified by
 the ``TIER_*`` standing and ``REMEDY_*`` remedies), what the live ruleset
 reads (``ShieldReading`` of a ``ShieldState``), what a degraded DNS tier pins
@@ -94,6 +95,7 @@ if TYPE_CHECKING:
         PassphraseTier as PassphraseTier,
         PendingOp as PendingOp,
         PodmanRuntime as PodmanRuntime,
+        PrivateRangeRefusal as PrivateRangeRefusal,
         ProvisioningPlan as ProvisioningPlan,
         RawRunSection as RawRunSection,
         RawSSHSection as RawSSHSection,
@@ -190,6 +192,7 @@ _LAZY: dict[str, str] = {
     "HarvestEntry": "terok_sandbox",
     "HarvestReport": "terok_sandbox",
     "OverrideRevocation": "terok_sandbox",
+    "PrivateRangeRefusal": "terok_sandbox",
     "REMEDY_HOST_PORT": "terok_sandbox",
     "REMEDY_OVERRIDE": "terok_sandbox",
     "REMEDY_PROJECT": "terok_sandbox",
@@ -332,6 +335,7 @@ __all__ = [
     "HarvestEntry",
     "HarvestReport",
     "OverrideRevocation",
+    "PrivateRangeRefusal",
     "REMEDY_HOST_PORT",
     "REMEDY_OVERRIDE",
     "REMEDY_PROJECT",

@@ -17,7 +17,7 @@ exactly those remedies as destinations:
 - **task** — allow it for this task: live while the container runs, recorded
   in the task's runtime overlay for its next start when it is stopped;
 - **project** — add it to the project's ``shield.allow``, for every task from
-  its next start;
+  its next start or policy reload;
 - **set** — enable a built-in egress set that names it, or add it to one of
   the operator's own sets (created when new) and enable that;
 - **override** — a break-glass ``shield.override`` above the security tier,
@@ -32,7 +32,8 @@ nothing at all.  An override for a vault-relayed host gives direct reach
 only: agents keep relaying their keys through the vault.  A host in a
 private range that is meant to stay reachable belongs in ``shield.allow``,
 which the operator writes by hand — no promotion puts it there, and the
-review says so where it offers the override.
+review says so where it offers the override.  Once the entry is written, the
+review marks the target as granted: a reload of the task's policy applies it.
 
 Every promotion takes its target from the task's own harvest, which keeps the
 verb a review of evidence rather than a general allowlist editor.  A project,
@@ -40,7 +41,7 @@ set or override promotion also reaches the task it came from: live when that
 task runs, so the operator sees the effect at once — and when the target sits
 behind the task's own runtime deny, by lifting that deny, live or for its next
 start, since no project grant reaches past it.  Each result says what took
-effect now and what waits for a next start.
+effect now and what waits for a next start or a policy reload.
 
 The review also suggests egress sets — a greedy cover of the targets nothing
 allows yet, by the sets the project does not enable: the set covering the most
@@ -78,7 +79,9 @@ from terok.lib.integrations.sandbox import (
     TIER_OPERATOR_DENY,
     TIER_PRIVATE,
     TIER_SECURITY,
+    PrivateRangeRefusal,
     SecurityTierRefusal,
+    validate_project_allow,
 )
 
 from ..core.egress_sets import (
@@ -218,10 +221,10 @@ class EgressCandidate:
     """Addresses seen behind a domain target; empty for an address target."""
     covered_by: str | None = None
     """What in the project already grants it — the egress set, ``shield.allow``,
-    the git upstream host or ``shield.override`` — or ``None``.  A refusal of a
-    granted target means the grant came after the task started (it applies from
-    the task's next start), or, on a DNS tier that resolves names once, that
-    the name moved to an address the launch did not pin."""
+    the git upstream host or ``shield.override`` — or ``None``.  The task was
+    refused all the same:
+    [`covered_note`][terok.lib.domain.egress_promotion.EgressCandidate.covered_note]
+    says why, and what applies the grant."""
     suggested_set: str | None = None
     """The suggested egress set that covers it, when one does."""
 
@@ -234,6 +237,23 @@ class EgressCandidate:
     def is_address(self) -> bool:
         """Whether the target is an address or a range rather than a name."""
         return _as_network(self.target) is not None
+
+    @property
+    def covered_note(self) -> str | None:
+        """Why a target the project grants was refused, and what applies the grant.
+
+        ``None`` when nothing grants the target.  One wording for every
+        surface.  The policy a task runs is authored when the task starts,
+        restarts or reloads: a grant written later is not in it, and a name
+        keeps the addresses it had then.  Authoring it again cures both.
+        """
+        if self.covered_by is None:
+            return None
+        return (
+            f"Already granted by {self.covered_by}: the policy the task runs is older than "
+            "the grant, or holds another address for the name.  Reload the task's shield "
+            "policy, or restart the task."
+        )
 
     def refusal(self, destination: str) -> str | None:
         """Why *destination* is not open for this target, or ``None`` when it is."""
@@ -430,7 +450,7 @@ def review_egress(project_name: str, task_id: str) -> EgressReview:
 
 @dataclass(frozen=True, slots=True)
 class PromotionResult:
-    """What one promotion did: what took effect now, and what waits for a next start."""
+    """What one promotion did: what took effect now, and what waits for a start or a reload."""
 
     target: str | None
     """The promoted target; ``None`` when a set was enabled for what it covers."""
@@ -445,7 +465,8 @@ class PromotionResult:
     live: bool = False
     """Whether the running task took the grant now."""
     next_start: bool = False
-    """Whether (some of) the grant applies from a next start — this task's or every task's."""
+    """Whether (some of) the grant waits for a next start or a policy reload — this
+    task's or every task's."""
     failed: bool = False
     """Whether nothing was granted at all."""
 
@@ -588,6 +609,12 @@ def _promote_to_task(
             f"{refusal.cause}: only a break-glass override, with a reason and an expiry, gets "
             "past the security tier"
         ) from refusal
+    except PrivateRangeRefusal as refusal:
+        raise PromotionRefused(
+            f"{refusal.cause}: an allow for one task opens no private address — if the host "
+            "is yours, promote it to the project, and the task takes it at its next start or "
+            "policy reload"
+        ) from refusal
     lifted = (
         " — its own runtime deny of it is lifted" if candidate.tier == TIER_OPERATOR_DENY else ""
     )
@@ -632,7 +659,7 @@ def _promote_to_project(task: _TaskContext, candidate: EgressCandidate) -> Promo
         REMEDY_PROJECT,
         notes=(
             edit.message,
-            f"Every task of {task.project.name} gets it from its next start.",
+            f"Every task of {task.project.name} gets it from its next start or policy reload.",
             *applied.notes,
         ),
         warnings=applied.warnings,
@@ -671,7 +698,7 @@ def _promote_to_set(
         notes=(
             *notes,
             enabled.message,
-            f"Every task of {task.project.name} gets it from its next start.",
+            f"Every task of {task.project.name} gets it from its next start or policy reload.",
             *applied.notes,
         ),
         warnings=applied.warnings,
@@ -713,7 +740,7 @@ def _enable_covering_set(task: _TaskContext, review: EgressReview, name: str) ->
         notes=(
             enabled.message,
             f"It covers {', '.join(c.target for c in covered)}; every task of "
-            f"{task.project.name} gets the set from its next start.",
+            f"{task.project.name} gets the set from its next start or policy reload.",
             *(note for one in applied for note in one.notes),
         ),
         warnings=tuple(warning for one in applied for warning in one.warnings),
@@ -739,7 +766,7 @@ def _promote_to_override(
         except (ValueError, RuntimeError) as exc:
             warnings.append(
                 f"Not opened on the running task {task.label} now: {exc}.  The project's "
-                "override reaches it at its next start."
+                "override reaches it at its next start or policy reload."
             )
         else:
             live = True
@@ -751,7 +778,9 @@ def _promote_to_override(
         notes.append(
             f"Task {task.label} is not running: the override reaches it at its next start."
         )
-    notes.append(f"Every task of {task.project.name} gets it from its next start, {until}.")
+    notes.append(
+        f"Every task of {task.project.name} gets it from its next start or policy reload, {until}."
+    )
     if candidate.tier == TIER_SECURITY:
         notes.append(
             "Agents keep relaying keys through the vault; the override only adds the direct route."
@@ -805,7 +834,8 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     except RuntimeError as exc:
         return _Applied(
             warnings=(
-                f"Not applied to task {task.label} now ({exc}); it picks it up at its next start.",
+                f"Not applied to task {task.label} now ({exc}); it picks it up at its next "
+                "start or policy reload.",
             )
         )
     if not granted.live:
@@ -816,7 +846,7 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
         return _Applied(
             warnings=(
                 f"The running task {task.label} took none of {target}'s addresses; it picks "
-                "the grant up at its next start.",
+                "the grant up at its next start or policy reload.",
             )
         )
     lifted = " — its own deny of it is lifted" if lift else ""
@@ -846,7 +876,7 @@ def _other_users(name: str, project_name: str, target: str) -> list[str]:
         return []
     return [
         f"The set {name!r} is enabled by {', '.join(others)} too: their tasks get {target} "
-        "from their next start as well."
+        "from their next start or policy reload as well."
     ]
 
 
@@ -1075,7 +1105,7 @@ class _TaskContext:
 class _Grants:
     """What a project's configuration grants at its tasks' next start, by where it comes from."""
 
-    allow: tuple[tuple[str, tuple[str, ...]], ...]
+    allow: tuple[_AllowSource, ...]
     """The allow sources — the git upstream host, each enabled set, ``shield.allow``."""
     override: tuple[str, ...]
     """The ``shield.override`` hosts still within their expiry — t10, above every deny."""
@@ -1083,13 +1113,17 @@ class _Grants:
     @classmethod
     def of(cls, project: ProjectConfig) -> _Grants:
         """Read the project's grants the way its tasks' next launch composes them."""
-        allow: list[tuple[str, tuple[str, ...]]] = []
+        allow: list[_AllowSource] = []
         if project.upstream_url and (host := git_remote_host(project.upstream_url)):
-            allow.append(("the git upstream host", (host,)))
+            allow.append(_AllowSource.of_hosts("the git upstream host", (host,)))
         for name in selected_egress_sets(project.shield_sets):
-            allow.append((f"the egress set {name!r}", egress_set_hosts(name, project.known_family)))
+            hosts = egress_set_hosts(name, project.known_family)
+            allow.append(
+                _AllowSource.of_hosts(f"the egress set {name!r}", hosts, own=not _is_built_in(name))
+            )
         if project.shield_allow:
-            allow.append(("shield.allow", tuple(project.shield_allow)))
+            entries = tuple(map(validate_project_allow, project.shield_allow))
+            allow.append(_AllowSource("shield.allow", entries))
         today = date.today()
         override = tuple(
             o.host for o in project.shield_override if o.expires is None or o.expires >= today
@@ -1099,19 +1133,59 @@ class _Grants:
     def granted_by(self, candidate: EgressCandidate, *, suffix: bool) -> str | None:
         """What grants *candidate*'s target past the tier refusing it, or ``None``.
 
-        An allow (t40) reaches only a target nothing but the allowlist
-        refuses; an override (t10) sits above the deny tiers too.  Nothing
-        reaches the hard-deny floor.
+        An allow reaches a target nothing but the allowlist refuses and —
+        when the operator wrote it — a target in a private range; an
+        override (t10) sits above the deny tiers too.  Nothing reaches the
+        hard-deny floor.
         """
-        target = candidate.target
-        if candidate.tier == TIER_ALLOWLIST:
-            for label, hosts in self.allow:
-                if any(_covers(host, target, suffix=suffix) for host in hosts):
-                    return label
+        if candidate.tier in (TIER_ALLOWLIST, TIER_PRIVATE):
+            for source in self.allow:
+                if source.opens(candidate, suffix=suffix):
+                    return source.label
         if candidate.tier in (TIER_ALLOWLIST, TIER_OPERATOR_DENY, TIER_SECURITY, TIER_PRIVATE):
-            if any(_covers(host, target, suffix=False) for host in self.override):
+            if any(_covers(host, candidate.target, suffix=False) for host in self.override):
                 return "shield.override"
         return None
+
+
+@dataclass(frozen=True, slots=True)
+class _AllowSource:
+    """One place a project's allows come from, and whether the operator wrote it."""
+
+    label: str
+    """How a review names the source."""
+    entries: tuple[tuple[str, int | None], ...]
+    """Each entry's host and the port it is held to — ``None`` for the whole host."""
+    own: bool = True
+    """Whether the operator wrote the entries.  Shield pins those, so they reach a
+    private address; a built-in set reaches public destinations only."""
+
+    @classmethod
+    def of_hosts(cls, label: str, hosts: Iterable[str], *, own: bool = True) -> _AllowSource:
+        """A source of whole hosts — only ``shield.allow`` holds a host to a port."""
+        return cls(label, tuple((host, None) for host in hosts), own)
+
+    def opens(self, candidate: EgressCandidate, *, suffix: bool) -> bool:
+        """Whether the source grants *candidate* on every port it was refused on.
+
+        A target in a private range takes an entry shield pins: one the
+        operator wrote, naming the target itself or a range wholly inside
+        private space.  Shield resolves a pin and a port entry once and
+        accepts them exactly, so neither admits a subdomain.
+        """
+        private = candidate.tier == TIER_PRIVATE
+        if private and not self.own:
+            return False
+        ports: set[int] = set()
+        for host, port in self.entries:
+            if not _covers(host, candidate.target, suffix=suffix and port is None and not private):
+                continue
+            if private and (net := _as_network(host)) is not None and not net.is_private:
+                continue
+            if port is None:
+                return True
+            ports.add(port)
+        return bool(candidate.ports) and ports.issuperset(candidate.ports)
 
 
 def _review(

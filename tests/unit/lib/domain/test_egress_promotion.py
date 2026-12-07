@@ -32,9 +32,12 @@ from tests.testnet import (
     ALT_HTTPS_PORT,
     CLOUD_METADATA_IP,
     HTTPS_PORT,
+    PRIVATE_LAN_CIDR,
     PRIVATE_LAN_IP,
+    SSH_PORT,
     TEST_IP,
     TEST_UPSTREAM_URL,
+    WIDER_THAN_PRIVATE_CIDR,
 )
 
 from terok.lib.api.shield import (
@@ -52,6 +55,7 @@ from terok.lib.api.shield import (
     DnsTier,
     HarvestEntry,
     HarvestReport,
+    PrivateRangeRefusal,
     PromotionRefused,
     SecurityTierRefusal,
     export_egress,
@@ -62,6 +66,7 @@ from terok.lib.api.shield import (
 from terok.lib.core.config import egress_sets_dir
 from terok.lib.core.projects import load_project
 from terok.lib.orchestration.tasks import container_name
+from terok.lib.util.net import git_remote_host
 
 _ENGINE = "terok.lib.domain.egress_promotion"
 _NAME = "proj-promote"
@@ -73,6 +78,8 @@ _FIRST = "2026-10-01T10:00:00+00:00"
 _LAST = "2026-10-02T11:00:00+00:00"
 _HOST = "svc.example.org"
 """A host no egress set names and the project does not allow."""
+_LAN_HOST = "buildbox.lan.example"
+"""A name on the operator's own network: it answers with ``PRIVATE_LAN_IP``."""
 _USER_SET = "team-mirrors"
 _REASON = "vendor outage, direct debugging"
 _UNTIL = date.today() + timedelta(days=7)
@@ -428,6 +435,106 @@ def test_an_enabled_set_is_not_suggested_and_marks_what_it_grants() -> None:
     assert review.candidate("crates.io").covered_by is None  # type: ignore[union-attr]
 
 
+def _marked(allow: Sequence[str], entry: HarvestEntry, **task: object) -> str | None:
+    """What the review says already grants *entry*'s target when ``shield.allow`` holds *allow*."""
+    listed = ", ".join(f'"{host}"' for host in allow)
+    with _task([entry], yml=_YML + f"shield:\n  allow: [{listed}]\n", **task):  # type: ignore[arg-type]
+        (candidate,) = review_egress(_NAME, _TASK).candidates
+    return candidate.covered_by
+
+
+@pytest.mark.parametrize(
+    ("allow", "target"),
+    [
+        pytest.param(_LAN_HOST, _LAN_HOST, id="name"),
+        pytest.param(f"{_LAN_HOST}:{SSH_PORT}", _LAN_HOST, id="name-with-its-port"),
+        pytest.param(PRIVATE_LAN_IP, PRIVATE_LAN_IP, id="address"),
+        pytest.param(f"{PRIVATE_LAN_IP}:{SSH_PORT}", PRIVATE_LAN_IP, id="address-with-its-port"),
+        pytest.param(PRIVATE_LAN_CIDR, PRIVATE_LAN_IP, id="subnet"),
+    ],
+)
+def test_your_own_allow_marks_the_private_target_it_names(allow: str, target: str) -> None:
+    """Shield pins what the operator wrote, so the entry reaches the LAN host: the
+    refusal is a policy the task has not loaded yet, not a missing grant."""
+    refused = _entry(target, standing="private", ports=(SSH_PORT,))
+    assert _marked([allow], refused) == "shield.allow"
+
+
+@pytest.mark.parametrize("standing", ["allowlist", "private"])
+@pytest.mark.parametrize(
+    ("held", "refused_on", "marked"),
+    [
+        pytest.param((SSH_PORT,), (SSH_PORT,), True, id="the-port-it-holds"),
+        pytest.param((SSH_PORT,), (SSH_PORT, HTTPS_PORT), False, id="one-port-more"),
+        pytest.param((SSH_PORT,), (HTTPS_PORT,), False, id="another-port"),
+        pytest.param((SSH_PORT, HTTPS_PORT), (SSH_PORT, HTTPS_PORT), True, id="two-entries"),
+        pytest.param((SSH_PORT,), (), False, id="no-port-recorded"),
+    ],
+)
+def test_a_port_entry_marks_a_target_only_on_the_ports_it_opens(
+    standing: str, held: tuple[int, ...], refused_on: tuple[int, ...], marked: bool
+) -> None:
+    """``host:port`` opens that port alone, so a refusal on any other port is a real gap."""
+    allow = [f"{_LAN_HOST}:{port}" for port in held]
+    refused = _entry(_LAN_HOST, standing=standing, ports=refused_on)
+    assert _marked(allow, refused) == ("shield.allow" if marked else None)
+
+
+def test_a_range_wider_than_private_space_marks_no_private_target() -> None:
+    """Shield pins a range only when all of it is private; the rest of this one is an
+    ordinary allow, and the private-range reject keeps refusing the LAN host."""
+    refused = _entry(PRIVATE_LAN_IP, standing="private")
+    assert _marked([WIDER_THAN_PRIVATE_CIDR], refused) is None
+
+
+@pytest.mark.parametrize(
+    ("allow", "refused"),
+    [
+        pytest.param(
+            "lan.example", _entry(_LAN_HOST, standing="private"), id="private-under-a-parent"
+        ),
+        pytest.param(
+            f"lan.example:{HTTPS_PORT}", _entry(_LAN_HOST), id="public-under-a-port-entry"
+        ),
+    ],
+)
+def test_a_pin_and_a_port_entry_cover_no_subdomain(allow: str, refused: HarvestEntry) -> None:
+    """Shield resolves both once and accepts the addresses exactly — even on the live
+    tier, where a plain listed domain admits its subdomains."""
+    assert _marked([allow], refused, tier=DnsTier.DNSMASQ_LIVE) is None
+
+
+def test_only_what_the_operator_wrote_marks_a_private_target() -> None:
+    """The git upstream host and the operator's own set are pinned; a built-in set
+    reaches public destinations only, so it grants a private answer nothing."""
+    git_host = str(git_remote_host(TEST_UPSTREAM_URL))
+    _write_user_set(_USER_SET, f"{_LAN_HOST}\n")
+    entries = [
+        _entry(git_host, standing="private"),
+        _entry(_LAN_HOST, standing="private"),
+        _entry("pypi.org", standing="private"),
+    ]
+    with _task(entries, yml=_YML + f"shield:\n  sets: [python, {_USER_SET}]\n"):
+        review = review_egress(_NAME, _TASK)
+    marks = {candidate.target: candidate.covered_by for candidate in review.candidates}
+    assert marks == {
+        git_host: "the git upstream host",
+        _LAN_HOST: f"the egress set {_USER_SET!r}",
+        "pypi.org": None,
+    }
+
+
+def test_the_covered_note_names_the_grant_and_what_applies_it() -> None:
+    """One wording for every surface: the grant, why the refusal stands, the remedy."""
+    refused = [_entry("granted.example.org"), _entry("crates.io")]
+    with _task(refused, yml=_YML + "shield:\n  allow: [granted.example.org]\n"):
+        review = review_egress(_NAME, _TASK)
+    note = review.candidate("granted.example.org").covered_note  # type: ignore[union-attr]
+    assert note is not None and note.startswith("Already granted by shield.allow: ")
+    assert "Reload the task's shield policy, or restart the task." in note
+    assert review.candidate("crates.io").covered_note is None  # type: ignore[union-attr]
+
+
 def test_only_an_override_covers_a_security_tier_target() -> None:
     """An allow sits below the security tier, so it grants a vault host nothing."""
     yml = _YML + (
@@ -523,6 +630,17 @@ def test_a_security_tier_refusal_from_the_shield_points_at_break_glass() -> None
         )
         with pytest.raises(PromotionRefused, match="break-glass override"):
             promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+
+
+def test_a_private_range_refusal_from_the_shield_points_at_the_project() -> None:
+    """A name that came to answer with a private address: no allow on one task opens it."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        with pytest.raises(PromotionRefused, match="promote it to the project") as refused:
+            promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+        assert task.path.read_text(encoding="utf-8") == _YML
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in str(refused.value)
+    assert "policy reload" in str(refused.value)
 
 
 def test_the_kill_switch_refusal_propagates() -> None:
@@ -926,6 +1044,73 @@ def test_a_project_promotion_the_security_tier_refuses_live_still_holds_in_the_f
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
         assert load_project(_NAME).shield_allow == (_HOST,)
     assert result.severity == "warning"
+
+
+def test_a_project_promotion_a_private_address_refuses_live_still_holds_in_the_file() -> None:
+    """The project allow is what opens a private address: the grant stands, and a
+    reload of the task's policy brings it in."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "warning" and not result.live
+    (warning,) = result.warnings
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
+    assert "its next start or policy reload" in warning
+
+
+@pytest.mark.parametrize("destination", [REMEDY_PROJECT, REMEDY_SET, REMEDY_OVERRIDE])
+def test_a_project_wide_grant_names_the_reload_that_brings_it_to_running_tasks(
+    destination: str,
+) -> None:
+    """A task of the project that runs takes the grant at a policy reload, not only at a start."""
+    standing = "security" if destination == REMEDY_OVERRIDE else "allowlist"
+    with _task([_entry(_HOST, standing=standing)]):
+        result = promote_egress(
+            _NAME, _TASK, _HOST, destination, **_destination_kwargs(destination)
+        )  # type: ignore[arg-type]
+    assert f"Every task of {_NAME} gets it from its next start or policy reload" in result.message
+
+
+def test_a_set_enabled_for_what_it_covers_names_the_reload() -> None:
+    with _task([_entry("pypi.org")]):
+        result = promote_egress(_NAME, _TASK, None, REMEDY_SET, set_name="python")
+    assert "gets the set from its next start or policy reload" in result.message
+
+
+def test_a_widened_set_names_the_reload_for_its_other_projects() -> None:
+    """The set's other projects run tasks too: those take the new host at a reload."""
+    other = "proj-other"
+    with _task([_entry(_HOST)]) as task:
+        _write_user_set(_USER_SET, "pypi.org\n")
+        write_project(
+            task.env.config_root,
+            other,
+            f"project:\n  name: {other}\nshield:\n  sets: [{_USER_SET}]\n",
+        )
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_SET, set_name=_USER_SET)
+    assert f"get {_HOST} from their next start or policy reload as well" in result.message
+
+
+def test_a_live_grant_that_took_no_address_waits_for_a_start_or_a_reload() -> None:
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = lambda _container, target: AllowResult(
+            target=target, ips=(), live=True
+        )
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "picks the grant up at its next start or policy reload" in warning
+
+
+def test_an_override_the_running_task_cannot_open_waits_for_a_start_or_a_reload() -> None:
+    vault_host = "api.vendor.example"
+    with _task([_entry(vault_host, standing="security")]) as task:
+        task.manager.override.side_effect = RuntimeError("shield is disabled")
+        result = promote_egress(
+            _NAME, _TASK, vault_host, REMEDY_OVERRIDE, reason=_REASON, expires=_UNTIL
+        )
+    (warning,) = result.warnings
+    assert "reaches it at its next start or policy reload" in warning
 
 
 def test_a_live_project_grant_that_took_no_address_warns() -> None:

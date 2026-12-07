@@ -263,7 +263,7 @@ def _write_project_sets(project_name: str, selection: str) -> None:
     chosen = _parse_set_selection(selection)
     path = set_project_shield_sets(project_name, chosen)
     print(f"shield.sets for {project_name}: {describe_egress_sets(chosen)}\nWritten to {path}")
-    print("Tasks pick the new selection up at their next start or restart.")
+    print("Tasks pick the new selection up at their next start, restart or policy reload.")
 
 
 def _handle_sets(project_name: str | None, selection: str | None) -> None:
@@ -274,7 +274,8 @@ def _handle_sets(project_name: str | None, selection: str | None) -> None:
     their files and the projects naming them.  With a project: its
     ``shield.sets`` and the sets it grants (none when unset).  With
     ``--set``: replace the selection (``none`` → explicit empty list; user
-    sets by name) and remind that running containers pick it up on restart.
+    sets by name) and remind that running containers pick it up on a restart
+    or a policy reload.
     """
     if selection is not None and project_name is None:
         print("Error: --set requires a project name", file=sys.stderr)
@@ -499,12 +500,8 @@ def _print_candidate(review: EgressReview, candidate: EgressCandidate) -> None:
     from terok.lib.api.shield import REMEDY_TASK
 
     print(f"  {_describe_candidate(candidate)}")
-    if candidate.covered_by:
-        print(
-            f"    already granted by {candidate.covered_by}: granted since the task "
-            "started, it applies from the next start — or, on a DNS tier that "
-            "resolves names once, the name moved to an address the launch did not pin"
-        )
+    if (note := candidate.covered_note) is not None:
+        print(f"    {note}")
     for destination in candidate.destinations:
         flags = _destination_flags(candidate, destination)
         print(f"    {_promote_command(review, candidate.target, flags)}")

@@ -201,6 +201,28 @@ def test_the_hint_says_when_a_task_grant_lands() -> None:
     assert "lifts your own runtime deny" in running
 
 
+@pytest.mark.parametrize("destination", [REMEDY_PROJECT, REMEDY_SET, REMEDY_OVERRIDE])
+def test_the_hint_names_the_reload_for_a_project_wide_grant(destination: str) -> None:
+    """A running task of the project takes the grant at a policy reload, not only at a start."""
+    hint = destination_hint(
+        destination, _candidate(), project=_PROJECT, task_id=_TASK, running=False
+    )
+
+    assert f"every task of {_PROJECT}" in hint
+    assert "next start or policy reload" in hint.replace("\n", " ")
+
+
+def test_the_break_glass_confirmation_names_the_reload() -> None:
+    """What the operator confirms says when the hole opens for the project's other tasks."""
+    request = PromotionRequest(REMEDY_OVERRIDE, reason=_REASON, expires=_TODAY)
+
+    message = promote_mod._break_glass_message(
+        _candidate(tier=TIER_SECURITY), request, project=_PROJECT, running=True
+    )
+
+    assert f"every task of {_PROJECT}, from its next start or policy reload" in message
+
+
 # ── The modal ────────────────────────────────────────────────────────
 
 

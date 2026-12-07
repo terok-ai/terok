@@ -22,8 +22,9 @@ Frontends that act on a task's shield build the manager through
 [`task_shield_manager`][terok.lib.orchestration.task_runners.shield.task_shield_manager],
 never bare: the kill switch reaches sandbox only through terok's config.
 The values the manager hands back travel through here as well —
-``AllowResult``, ``OverrideRevocation`` and the ``SecurityTierRefusal`` an
-allow of a security-tier host raises; ``HarvestReport`` / ``HarvestEntry``
+``AllowResult``, ``OverrideRevocation`` and the two refusals an allow raises,
+``SecurityTierRefusal`` for a security-tier host and ``PrivateRangeRefusal``
+for an address in a private range; ``HarvestReport`` / ``HarvestEntry``
 with their ``TIER_*`` standings and ``REMEDY_*`` remedies; ``ShieldReading``
 of a ``ShieldState``; ``RotationRisk``; and ``validate_target``, shield's
 own grammar for a target.
@@ -87,6 +88,7 @@ if TYPE_CHECKING:
         HarvestEntry as HarvestEntry,
         HarvestReport as HarvestReport,
         OverrideRevocation as OverrideRevocation,
+        PrivateRangeRefusal as PrivateRangeRefusal,
         RecoveryStatus as RecoveryStatus,
         RotationRisk as RotationRisk,
         SandboxConfig as SandboxConfig,
@@ -128,6 +130,7 @@ _LAZY: dict[str, str] = {
     "HarvestReport": "terok.lib.integrations.sandbox",
     "OverrideRevocation": "terok.lib.integrations.sandbox",
     "PROMOTION_DESTINATIONS": "terok.lib.domain.egress_promotion",
+    "PrivateRangeRefusal": "terok.lib.integrations.sandbox",
     "PromotionRefused": "terok.lib.domain.egress_promotion",
     "PromotionResult": "terok.lib.domain.egress_promotion",
     "PromotionSeverity": "terok.lib.domain.egress_promotion",
@@ -180,6 +183,7 @@ __all__ = [
     "HarvestReport",
     "OverrideRevocation",
     "PROMOTION_DESTINATIONS",
+    "PrivateRangeRefusal",
     "PromotionRefused",
     "PromotionResult",
     "PromotionSeverity",

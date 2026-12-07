@@ -505,13 +505,8 @@ class ShieldHarvestScreen(screen.Screen[None]):
         )
         if candidate.addresses:
             text.append(f"Addresses: {', '.join(candidate.addresses)}\n")
-        if candidate.covered_by:
-            text.append(
-                f"Already granted by {candidate.covered_by}: granted after the task started, it "
-                "applies from its next start — or, on a DNS tier that resolves names once, the "
-                "name moved to an address the launch did not pin.\n",
-                style=Style(italic=True),
-            )
+        if (note := candidate.covered_note) is not None:
+            text.append(f"{note}\n", style=Style(italic=True))
         for destination in PROMOTION_DESTINATIONS:
             key = _SHORTCUTS[destination]
             label = DESTINATION_LABELS[destination].split(" — ")[0]
@@ -542,7 +537,7 @@ class ShieldHarvestScreen(screen.Screen[None]):
         )
         text.append(
             f"\nenter / s: enable it for {self._project} — every task gets the whole set from its "
-            "next start."
+            "next start or policy reload."
         )
         return text
 
