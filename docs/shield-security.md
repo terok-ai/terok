@@ -204,7 +204,9 @@ Two caveats worth knowing:
 - Set entries are ordinary allows — a security-deny always wins over them,
   and the private-range reject wins over a built-in set — and on the
   `dnsmasq-live` DNS tier a listed domain admits its subdomains by suffix
-  match.
+  match.  The suffix match reaches public addresses only: a name in one of
+  your own sets opens the private addresses of that name alone, so list
+  each host on your own network by its own name.
 - Hostname allowlists cannot cover community *mirror pools* (Fedora's
   metalink hands dnf arbitrary mirror hosts).  The `os-packages` set
   covers the distros' own hosts (metalink + primary download); a blocked
@@ -296,13 +298,17 @@ shield:
       (RFC 1918, IPv6 ULA), a private range, or a name that resolves to a
       private address opens — under plain `shield down` too.  A git remote
       on your own network is reached the same way.
-    - **Such an entry is pinned.**  An entry with a port, or one that leads
-      to a private address, does not follow DNS.  The shield resolves its
-      name on the host when the task starts, restarts or
-      [reloads](#reloading-the-policy-of-a-running-task), and accepts
-      exactly the addresses it found; when the name moves, reload.  Whoever
-      answers for the name on the host decides where it leads, so every pin
-      is logged and audited as `pinned`, with its addresses.
+    - **Such an entry is pinned.**  The shield resolves its name on the
+      host when the task starts, restarts or
+      [reloads](#reloading-the-policy-of-a-running-task).  An entry with a
+      port opens that port on exactly the addresses it found.  An entry
+      without a port is pinned for the private addresses it found: its
+      public addresses stay an ordinary allow, which follows DNS on the
+      `dnsmasq-live` tier.  A pin does not follow DNS, and it holds one
+      name: when the name moves, reload, and list a host below it by its
+      own name.  Whoever answers for the name on the host decides where it
+      leads, so every pin is logged and audited as `pinned`, with its
+      addresses.
 - **`shield.override`** entries sit *above* the security-deny — the only
   way to reach a host terok deliberately denies, such as a vault-relayed
   provider endpoint.  An override reaches a private (RFC 1918) address
