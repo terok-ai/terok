@@ -259,9 +259,11 @@ def task_shield_reload(project_name: str, task_id: str) -> ShieldState:
             never run.
         RuntimeError: The task was created without the shield, the kill
             switch is set, or the running ruleset is not one shield
-            recognises.  Nothing was changed.
+            recognises: the message says what was changed by then.
         ValueError: Shield refuses an entry of the policy.  Nothing was
             changed.
+        ExecError: Shield's, when a command it runs to rebuild the ruleset
+            fails.
     """
     project, cname, task_dir = _task_container(project_name, task_id)
     if not ShieldManager(task_dir).state_dir.is_dir():

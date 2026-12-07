@@ -593,6 +593,9 @@ def _handle_reload(project_name: str, task_id: str) -> None:
     task_id = resolve_task_id(project_name, task_id)
     try:
         posture = task_shield_reload(project_name, task_id)
+    except ExecError as exc:
+        print(f"Error: shield operation failed for task {task_id}: {exc}", file=sys.stderr)
+        sys.exit(1)
     except (ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)

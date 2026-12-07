@@ -664,6 +664,21 @@ def test_dispatch_reload_reports_a_refusal_and_exits_nonzero(refusal: Exception)
     assert err.getvalue() == f"Error: {refusal}\n"
 
 
+def test_dispatch_reload_reports_a_command_that_failed_in_the_rebuild() -> None:
+    """An nft failure is an ``ExecError``, no ``RuntimeError``: one line all the same, no traceback."""
+    args = argparse.Namespace(cmd="shield", shield_cmd="reload", project_name="proj", task_id="1")
+    failure = ExecError(["nft", "-f", "-"], 1, "Error: No such file or directory")
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", side_effect=failure),
+        patch("sys.stderr", new_callable=StringIO) as err,
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        dispatch(args)
+
+    assert exc_info.value.code == 1
+    assert err.getvalue() == f"Error: shield operation failed for task 1: {failure}\n"
+
+
 @patch("terok.lib.integrations.sandbox.ShieldHooks.install")
 def test_install_hooks_dispatch(mock_install: MagicMock) -> None:
     """``shield install-hooks`` delegates to ``ShieldHooks.install()``."""
