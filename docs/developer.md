@@ -582,6 +582,30 @@ them.  Between releases, `hatch-vcs` derives PEP 440
 versions from git; the TUI title bar shows `vX.Y.Z+` past a release and
 `vX.Y.Z` at the tag.
 
+### DataCite metadata record
+
+`datacite.json` in the repo root is the project's structured metadata
+record (DataCite Metadata Schema 4.5, the scheme the Helmholtz Research
+Software Directory and Zenodo/Rodare harvest).  It is generated, not
+hand-edited:
+
+```bash
+make datacite        # regenerate from pyproject.toml + git + tools/datacite-metadata.yml
+make datacite-check  # fail if datacite.json is stale
+make datacite XML=1  # also export datacite.xml (git-ignored; for manual DOI registration)
+```
+
+`tools/gen-datacite.py` derives name, description, license, keywords,
+URLs, authors, version and dates automatically; everything that has no
+machine-readable home elsewhere — ORCIDs, ROR affiliations, publisher,
+abstract, related packages, and the DOI once one is minted — lives in
+`tools/datacite-metadata.yml` and is overlaid on top.  Re-run
+`make datacite` after tagging a release or after editing the curated
+file, and commit the regenerated `datacite.json`.  The optional XML
+export is schema-valid against the DataCite XSD as soon as `doi:` is
+filled in (the XSD, unlike the JSON schema, makes the identifier
+mandatory).
+
 ## Host/container file boundary
 
 The host is trusted; the whole task container is the authorization unit. Shared

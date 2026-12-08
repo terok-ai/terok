@@ -20,3 +20,6 @@ plans.md
 terok-executor
 terok-sandbox
 .claude/scheduled_tasks.lock
+
+# On-demand export of datacite.json (tools/gen-datacite.py --xml); not committed
+datacite.xml

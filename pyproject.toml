@@ -110,6 +110,11 @@ ide = [
 stories = [
     "python-dbusmock>=0.32",
 ]
+# Outside default-groups -- only `make datacite` needs the DataCite schema
+# validator / XML serialiser (tools/gen-datacite.py).
+metadata = [
+    "datacite>=1.4.2",
+]
 docs = [
     "properdocs>=1.6.7",
     "mkdocs-material>=9.7.6",

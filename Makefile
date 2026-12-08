@@ -1,4 +1,4 @@
-.PHONY: all lint format test test-unit test-fast ruff-report bandit-report sonar-inputs test-integration test-integration-host test-integration-network test-integration-podman test-integration-map test-matrix ci-map tach lint-imports security docstrings complexity deadcode reuse check install install-dev docs docs-build clean spdx typecheck
+.PHONY: all lint format test test-unit test-fast ruff-report bandit-report sonar-inputs test-integration test-integration-host test-integration-network test-integration-podman test-integration-map test-matrix ci-map tach lint-imports security docstrings complexity deadcode reuse check install install-dev docs docs-build clean spdx typecheck datacite datacite-check
 
 REPORTS_DIR ?= reports
 COVERAGE_XML ?= $(REPORTS_DIR)/coverage.xml
@@ -144,6 +144,16 @@ ifndef NAME
 	$(error NAME is required — use the real name of the copyright holder, e.g. make spdx NAME="Real Human Name" FILES="src/terok/new_file.py")
 endif
 	uv run reuse annotate --template compact --copyright "$(NAME)" --license Apache-2.0 $(FILES)
+
+# Regenerate the DataCite metadata record (datacite.json) from pyproject.toml,
+# git and the curated tools/datacite-metadata.yml.  Run after a release tag or
+# after editing the curated file.  Pass XML=1 to also export datacite.xml.
+datacite:
+	uv run --group metadata python tools/gen-datacite.py $(if $(XML),--xml)
+
+# Fail if datacite.json is stale relative to its sources
+datacite-check:
+	uv run --group metadata python tools/gen-datacite.py --check
 
 # Run all checks (equivalent to CI)
 check: lint test tach lint-imports typecheck security docstrings deadcode reuse
