@@ -267,7 +267,17 @@ procedure.
 
 ## Contributing
 
-See the [Developer Guide](docs/developer.md).
+See the [Developer Guide](docs/developer.md) for the architecture, the
+development workflow and the checks every change has to pass.  Bug reports
+and feature requests go to the
+[issue tracker](https://github.com/terok-ai/terok/issues); code changes
+arrive as pull requests against `master` and are reviewed before merging.
+
+If you would like to get involved beyond a one-off fix, get in touch and
+we will help you find your way around: open an issue or contact
+[Jiri Vyskocil](https://github.com/sliwowitz) on GitHub, or reach out to the
+[Scientific Computing Core](https://www.casus.science/scientific-computing-core/)
+group at CASUS (head: Andreas Knüpfer).
 
 ## License
 
