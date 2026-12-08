@@ -1084,7 +1084,7 @@ unrestricted (`true`).
 
 | Provider | Unrestricted mechanism | Restricted (vendor default) |
 |----------|-----------------------|---------------------------|
-| claude | `/etc/claude-code/managed-settings.json` → `"defaultMode": "bypassPermissions"` | Normal interactive prompts |
+| claude | `/etc/claude-code/managed-settings.json` → `"defaultMode": "bypassPermissions"` and `"additionalDirectories": ["/"]` (the whole container, no trust prompt) | Normal interactive prompts; no directory beyond the workspace |
 | codex | `--yolo` (injected by the shell wrapper) | Sandboxed with approval prompts |
 | copilot | `COPILOT_ALLOW_ALL=true` | Tool confirmation prompts |
 | vibe | `VIBE_BYPASS_TOOL_PERMISSIONS=true` | Approval prompts |
