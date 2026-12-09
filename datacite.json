@@ -1,0 +1,199 @@
+{
+  "schemaVersion": "http://datacite.org/schema/kernel-4",
+  "types": {
+    "resourceTypeGeneral": "Software",
+    "resourceType": "Command-line tool and TUI"
+  },
+  "titles": [
+    {
+      "title": "terok",
+      "lang": "en"
+    }
+  ],
+  "creators": [
+    {
+      "name": "Vyskocil, Jiri",
+      "nameType": "Personal",
+      "givenName": "Jiri",
+      "familyName": "Vyskocil",
+      "affiliation": [
+        {
+          "name": "Center for Advanced Systems Understanding (CASUS)",
+          "affiliationIdentifier": "https://ror.org/042b69396",
+          "affiliationIdentifierScheme": "ROR",
+          "schemeUri": "https://ror.org"
+        },
+        {
+          "name": "Helmholtz-Zentrum Dresden-Rossendorf (HZDR)",
+          "affiliationIdentifier": "https://ror.org/01zy2cs03",
+          "affiliationIdentifierScheme": "ROR",
+          "schemeUri": "https://ror.org"
+        }
+      ]
+    }
+  ],
+  "publisher": {
+    "name": "Helmholtz-Zentrum Dresden-Rossendorf (HZDR)",
+    "publisherIdentifier": "https://ror.org/01zy2cs03",
+    "publisherIdentifierScheme": "ROR",
+    "schemeUri": "https://ror.org"
+  },
+  "publicationYear": "2026",
+  "version": "0.10.1",
+  "language": "en",
+  "dates": [
+    {
+      "date": "2025-11-22",
+      "dateType": "Created"
+    },
+    {
+      "date": "2026-11-17",
+      "dateType": "Issued",
+      "dateInformation": "v0.10.1"
+    },
+    {
+      "date": "2026-12-07",
+      "dateType": "Updated"
+    }
+  ],
+  "descriptions": [
+    {
+      "description": "terok is an open, Podman-native runtime for sandboxing AI coding agents in autonomous (\"YOLO\") mode. Each agent task runs inside a hardened, rootless container with default-deny outbound networking, a credential vault that keeps real keys on the host, a per-task git checkpoint reviewed by a human before changes leave the machine, and a desktop notification path for live allow/deny decisions. terok ships a CLI and a Textual TUI on top of a stack of independently released Python packages (terok-executor, terok-sandbox, terok-shield, terok-clearance, terok-util) and supports Claude Code, Codex, Copilot, Vibe, OpenCode and Pi as agents.",
+      "descriptionType": "Abstract",
+      "lang": "en"
+    },
+    {
+      "description": "Sandboxing for AI coding agents, built on Podman.",
+      "descriptionType": "TechnicalInfo",
+      "lang": "en"
+    }
+  ],
+  "subjects": [
+    {
+      "subject": "podman"
+    },
+    {
+      "subject": "containers"
+    },
+    {
+      "subject": "tasks"
+    },
+    {
+      "subject": "developer-tools"
+    },
+    {
+      "subject": "cli"
+    },
+    {
+      "subject": "research software engineering"
+    },
+    {
+      "subject": "AI coding agents"
+    },
+    {
+      "subject": "sandboxing"
+    },
+    {
+      "subject": "software security"
+    }
+  ],
+  "formats": [
+    "application/zip",
+    "application/gzip",
+    "text/x-python"
+  ],
+  "rightsList": [
+    {
+      "rights": "Apache License 2.0",
+      "rightsUri": "https://spdx.org/licenses/Apache-2.0.html",
+      "rightsIdentifier": "Apache-2.0",
+      "rightsIdentifierScheme": "SPDX",
+      "schemeUri": "https://spdx.org/licenses/"
+    }
+  ],
+  "url": "https://github.com/terok-ai/terok",
+  "relatedIdentifiers": [
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok",
+      "relatedIdentifierType": "URL",
+      "relationType": "IsSupplementTo",
+      "resourceTypeGeneral": "Software"
+    },
+    {
+      "relatedIdentifier": "https://terok-ai.github.io/terok/",
+      "relatedIdentifierType": "URL",
+      "relationType": "IsDocumentedBy"
+    },
+    {
+      "relatedIdentifier": "https://helmholtz.software/software/terok",
+      "relatedIdentifierType": "URL",
+      "relationType": "IsDescribedBy"
+    },
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok-executor",
+      "relatedIdentifierType": "URL",
+      "relationType": "Requires",
+      "resourceTypeGeneral": "Software"
+    },
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok-sandbox",
+      "relatedIdentifierType": "URL",
+      "relationType": "Requires",
+      "resourceTypeGeneral": "Software"
+    },
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok-shield",
+      "relatedIdentifierType": "URL",
+      "relationType": "Requires",
+      "resourceTypeGeneral": "Software"
+    },
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok-clearance",
+      "relatedIdentifierType": "URL",
+      "relationType": "Requires",
+      "resourceTypeGeneral": "Software"
+    },
+    {
+      "relatedIdentifier": "https://github.com/terok-ai/terok-util",
+      "relatedIdentifierType": "URL",
+      "relationType": "Requires",
+      "resourceTypeGeneral": "Software"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Center for Advanced Systems Understanding (CASUS)",
+      "nameType": "Organizational",
+      "contributorType": "HostingInstitution",
+      "nameIdentifiers": [
+        {
+          "nameIdentifier": "https://ror.org/042b69396",
+          "nameIdentifierScheme": "ROR",
+          "schemeUri": "https://ror.org"
+        }
+      ]
+    },
+    {
+      "name": "Helmholtz-Zentrum Dresden-Rossendorf (HZDR)",
+      "nameType": "Organizational",
+      "contributorType": "HostingInstitution",
+      "nameIdentifiers": [
+        {
+          "nameIdentifier": "https://ror.org/01zy2cs03",
+          "nameIdentifierScheme": "ROR",
+          "schemeUri": "https://ror.org"
+        }
+      ]
+    }
+  ],
+  "alternateIdentifiers": [
+    {
+      "alternateIdentifier": "https://pypi.org/project/terok/",
+      "alternateIdentifierType": "URL"
+    },
+    {
+      "alternateIdentifier": "https://helmholtz.software/software/terok",
+      "alternateIdentifierType": "URL"
+    }
+  ]
+}

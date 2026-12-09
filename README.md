@@ -241,9 +241,43 @@ anything else needs an explicit `image.family: deb|rpm` override.
 See [docs/usage.md](docs/usage.md#choosing-which-agents-to-bake-in)
 for the full mechanics.
 
+## Versioning and releases
+
+Terok follows [Semantic Versioning](https://semver.org/) in
+[PEP 440](https://peps.python.org/pep-0440/) form, `MAJOR.MINOR.PATCH`,
+and is currently in the `0.y.z` alpha series:
+
+- **Minor** (`0.9` → `0.10`): new features; may contain breaking changes,
+  which are always listed under *Breaking Changes* and *Upgrading* in the
+  release notes.
+- **Patch** (`0.10.0` → `0.10.1`): bug fixes and small additions, no
+  breaking changes, safe to upgrade.
+- **Pre-releases** (`0.9.0a1`): alpha builds of an upcoming minor, marked
+  as such on PyPI and GitHub.
+- **1.0.0** will mark the first release with a stability guarantee for the
+  configuration format, the CLI and the `terok.lib.api` import boundary.
+
+Minor releases ship roughly every one to two months; patch releases as
+needed.  Every release is a signed `vX.Y.Z` tag with a
+[GitHub release](https://github.com/terok-ai/terok/releases), a
+[PyPI upload](https://pypi.org/project/terok/) and a
+[CHANGELOG](CHANGELOG.md) entry.  See the
+[Developer Guide](docs/developer.md#making-a-release) for the release
+procedure.
+
 ## Contributing
 
-See the [Developer Guide](docs/developer.md).
+See the [Developer Guide](docs/developer.md) for the architecture, the
+development workflow and the checks every change has to pass.  Bug reports
+and feature requests go to the
+[issue tracker](https://github.com/terok-ai/terok/issues); code changes
+arrive as pull requests against `master` and are reviewed before merging.
+
+If you would like to get involved beyond a one-off fix, get in touch and
+we will help you find your way around: open an issue or contact
+[Jiri Vyskocil](https://github.com/sliwowitz) on GitHub, or reach out to the
+[Scientific Computing Core](https://www.casus.science/scientific-computing-core/)
+group at CASUS (head: Andreas Knüpfer).
 
 ## License
 

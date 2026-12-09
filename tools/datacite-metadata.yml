@@ -1,0 +1,141 @@
+# Curated DataCite metadata for terok.
+#
+# This file is the hand-maintained half of the DataCite record.  The other
+# half (name, description, license, URLs, keywords, authors, version and
+# dates) is pulled from pyproject.toml and git by tools/gen-datacite.py,
+# which merges both and writes datacite.json / datacite.xml in the repo
+# root.  Regenerate with:
+#
+#     make datacite
+#
+# Field names follow the DataCite Metadata Schema 4.5 JSON representation
+# (https://datacite-metadata-schema.readthedocs.io/en/4.5/).  Anything set
+# here overrides the automatically derived value of the same name.
+
+# Fill in once a DOI has been minted (e.g. via Zenodo or the HZDR Rodare
+# repository).  Leave empty until then -- the record is still a valid
+# DataCite 4.5 document without it, it just carries no identifier.
+doi: ""
+
+# Landing page of the resource.  Defaults to the Repository URL from
+# pyproject.toml when left empty.
+url: ""
+
+# Creators override the authors from pyproject.toml so that structured
+# names, ORCIDs and affiliations can be given.  Remove the list (or leave
+# it empty) to fall back to pyproject.toml authors.
+creators:
+  - name: "Vyskocil, Jiri"
+    nameType: Personal
+    givenName: Jiri
+    familyName: Vyskocil
+    # Add the maintainer's ORCID once confirmed; two profiles with this
+    # name exist on orcid.org, so it is intentionally not guessed here.
+    # nameIdentifiers:
+    #   - nameIdentifier: https://orcid.org/0000-0000-0000-0000
+    #     nameIdentifierScheme: ORCID
+    #     schemeUri: https://orcid.org
+    affiliation:
+      - name: Center for Advanced Systems Understanding (CASUS)
+        affiliationIdentifier: https://ror.org/042b69396
+        affiliationIdentifierScheme: ROR
+        schemeUri: https://ror.org
+      - name: Helmholtz-Zentrum Dresden-Rossendorf (HZDR)
+        affiliationIdentifier: https://ror.org/01zy2cs03
+        affiliationIdentifierScheme: ROR
+        schemeUri: https://ror.org
+
+contributors:
+  - name: Center for Advanced Systems Understanding (CASUS)
+    nameType: Organizational
+    contributorType: HostingInstitution
+    nameIdentifiers:
+      - nameIdentifier: https://ror.org/042b69396
+        nameIdentifierScheme: ROR
+        schemeUri: https://ror.org
+  - name: Helmholtz-Zentrum Dresden-Rossendorf (HZDR)
+    nameType: Organizational
+    contributorType: HostingInstitution
+    nameIdentifiers:
+      - nameIdentifier: https://ror.org/01zy2cs03
+        nameIdentifierScheme: ROR
+        schemeUri: https://ror.org
+
+publisher:
+  name: Helmholtz-Zentrum Dresden-Rossendorf (HZDR)
+  publisherIdentifier: https://ror.org/01zy2cs03
+  publisherIdentifierScheme: ROR
+  schemeUri: https://ror.org
+
+language: en
+
+types:
+  resourceTypeGeneral: Software
+  resourceType: Command-line tool and TUI
+
+# Abstract used in addition to the one-line description from pyproject.toml
+# (which becomes a TechnicalInfo description).
+abstract: >-
+  terok is an open, Podman-native runtime for sandboxing AI coding agents
+  in autonomous ("YOLO") mode.  Each agent task runs inside a hardened,
+  rootless container with default-deny outbound networking, a credential
+  vault that keeps real keys on the host, a per-task git checkpoint
+  reviewed by a human before changes leave the machine, and a desktop
+  notification path for live allow/deny decisions.  terok ships a CLI and
+  a Textual TUI on top of a stack of independently released Python
+  packages (terok-executor, terok-sandbox, terok-shield, terok-clearance,
+  terok-util) and supports Claude Code, Codex, Copilot, Vibe, OpenCode and
+  Pi as agents.
+
+# Extra subjects appended to the keywords from pyproject.toml.
+subjects:
+  - subject: research software engineering
+  - subject: AI coding agents
+  - subject: sandboxing
+  - subject: software security
+  - subject: Podman
+  - subject: containers
+
+# Identifiers of the same resource in other systems.
+alternateIdentifiers:
+  - alternateIdentifier: https://pypi.org/project/terok/
+    alternateIdentifierType: URL
+  - alternateIdentifier: https://helmholtz.software/software/terok
+    alternateIdentifierType: URL
+
+# Related resources.  Repository, documentation and sibling packages.
+relatedIdentifiers:
+  - relatedIdentifier: https://terok-ai.github.io/terok/
+    relatedIdentifierType: URL
+    relationType: IsDocumentedBy
+  - relatedIdentifier: https://helmholtz.software/software/terok
+    relatedIdentifierType: URL
+    relationType: IsDescribedBy
+  - relatedIdentifier: https://github.com/terok-ai/terok-executor
+    relatedIdentifierType: URL
+    relationType: Requires
+    resourceTypeGeneral: Software
+  - relatedIdentifier: https://github.com/terok-ai/terok-sandbox
+    relatedIdentifierType: URL
+    relationType: Requires
+    resourceTypeGeneral: Software
+  - relatedIdentifier: https://github.com/terok-ai/terok-shield
+    relatedIdentifierType: URL
+    relationType: Requires
+    resourceTypeGeneral: Software
+  - relatedIdentifier: https://github.com/terok-ai/terok-clearance
+    relatedIdentifierType: URL
+    relationType: Requires
+    resourceTypeGeneral: Software
+  - relatedIdentifier: https://github.com/terok-ai/terok-util
+    relatedIdentifierType: URL
+    relationType: Requires
+    resourceTypeGeneral: Software
+
+# Uncomment and fill in when the project is funded by a named grant.
+# fundingReferences:
+#   - funderName: Helmholtz Association
+#     funderIdentifier: https://ror.org/0281dp749
+#     funderIdentifierType: ROR
+#     awardNumber: ""
+#     awardTitle: ""
