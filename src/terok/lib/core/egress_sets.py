@@ -517,21 +517,39 @@ def resolve_egress_sets(
     built-in sets and the operator's own under different shield tiers.
     """
     hosts: list[str] = []
-    for name in selected_egress_sets(names):
-        if origin is None or origin == (BUILT_IN_ORIGIN if name in EGRESS_SETS else USER_ORIGIN):
-            hosts += egress_set_hosts(name, family)
+    for name in _sets_of(names, origin):
+        hosts += egress_set_hosts(name, family)
     return tuple(dict.fromkeys(hosts))
 
 
-def granting_egress_set(host: str, names: tuple[str, ...] | None, family: str | None) -> str | None:
+def granting_egress_set(
+    host: str,
+    names: tuple[str, ...] | None,
+    family: str | None,
+    *,
+    origin: EgressSetOrigin | None = None,
+) -> str | None:
     """The first set in a ``shield.sets`` selection that grants *host* by name, or ``None``.
 
     An exact match on the normalized host — the question a writer asks
     before adding it elsewhere.  (On the ``dnsmasq-live`` DNS tier a listed
     domain also admits its subdomains; whether that covers a host is the
     caller's tier-aware question, not this one.)
+
+    *origin* keeps the sets of one origin only: a built-in set reaches
+    public destinations only, so its grant is not the grant of a set the
+    operator wrote.
     """
-    for name in selected_egress_sets(names):
+    for name in _sets_of(names, origin):
         if host in egress_set_hosts(name, family):
             return name
     return None
+
+
+def _sets_of(names: tuple[str, ...] | None, origin: EgressSetOrigin | None) -> tuple[str, ...]:
+    """The sets *names* grants that are of *origin* — every one of them for ``None``."""
+    return tuple(
+        name
+        for name in selected_egress_sets(names)
+        if origin is None or origin == (BUILT_IN_ORIGIN if name in EGRESS_SETS else USER_ORIGIN)
+    )

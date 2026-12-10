@@ -738,6 +738,19 @@ def test_a_project_promotion_of_a_granted_host_writes_nothing_but_still_applies(
     assert "nothing written" in result.message
 
 
+def test_a_project_promotion_writes_a_host_that_only_a_built_in_set_names() -> None:
+    """A built-in set opens public addresses only.  Without the project's own entry, no start
+    or reload brings the grant of a host that resolves into a private range."""
+    yml = _YML + "shield:\n  sets: [python]\n"
+    with _task([_entry("pypi.org", standing="operator-deny")], yml=yml) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == ("pypi.org",)
+    assert result.paths == (task.path,)
+    assert "it picks the grant up at its next start or policy reload" in result.message
+
+
 # ── Destination: an egress set ─────────────────────────────────────────
 
 

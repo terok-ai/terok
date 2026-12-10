@@ -120,7 +120,6 @@ def test_allow_keeps_the_files_own_sequence_indentation() -> None:
     [
         pytest.param("FTP.mirror.example.org", "in shield.allow already", id="listed"),
         pytest.param(EGRESS_DOMAIN, "git upstream host", id="upstream"),
-        pytest.param("pypi.org", "enabled egress set 'python'", id="enabled-set"),
     ],
 )
 def test_allow_writes_nothing_for_a_host_granted_already(host: str, reason: str) -> None:
@@ -136,6 +135,14 @@ def test_allow_sees_a_user_set_as_granting() -> None:
         edit = add_project_shield_allow(_NAME, "artifactory.corp.example")
         assert not edit.changed and "'corp'" in edit.message
         assert path.read_text(encoding="utf-8") == _HEAD + "shield:\n  sets: [corp]\n"
+
+
+def test_allow_writes_a_host_that_only_a_built_in_set_names() -> None:
+    """A built-in set reaches public addresses only, so it does not stand in for the entry."""
+    with _project(_HAND_WRITTEN) as path:
+        edit = add_project_shield_allow(_NAME, "pypi.org")
+        assert edit.changed and edit.path == path
+        assert load_project(_NAME).shield_allow == ("ftp.mirror.example.org", "pypi.org")
 
 
 @pytest.mark.parametrize("host", ["*.example.org", "localhost", f"pypi.org:{HTTPS_PORT}", ""])

@@ -716,8 +716,10 @@ The destinations:
 - **`--to task`** allows the target for this task alone: live while it runs,
   and — when it is stopped — recorded in the task's runtime overlay for its
   next start.  The grant stays with that task across restarts.
-- **`--to project`** adds the target to `shield.allow` (nothing is written when
-  the git upstream host, an enabled set or `shield.allow` already grants it).
+- **`--to project`** adds the target to `shield.allow`.  Nothing is written
+  when the git upstream host, one of your own enabled sets or `shield.allow`
+  already grants it.  A built-in set that names the target does not stand in
+  for the entry: it reaches public destinations only.
 - **`--to set:NAME`** enables a built-in egress set that names the target —
   built-in sets are read-only, so one that does not name it is refused — or
   adds the target to one of [your own sets](#egress-sets), creating the file

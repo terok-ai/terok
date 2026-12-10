@@ -59,6 +59,7 @@ from .config import (
 from .egress_sets import (
     EGRESS_SETS,
     RECOMMENDED_SET,
+    USER_ORIGIN,
     EgressEdit,
     describe_egress_sets,
     granting_egress_set,
@@ -795,13 +796,15 @@ def set_project_snippet_inline(project_name: str, snippet: str) -> Path:
 
 
 def add_project_shield_allow(project_name: str, host: str) -> EgressEdit:
-    """Append *host* to the project's ``shield.allow`` — unless something grants it already.
+    """Append *host* to the project's ``shield.allow`` — unless the operator grants it already.
 
     Nothing is written when *host* is the project's git upstream host (its
-    tasks reach that already), when an enabled egress set names it, or when
-    ``shield.allow`` has it; the result says which.  Otherwise *host* joins
-    the end of the list, and the project's tasks pick it up at their next
-    start.
+    tasks reach that already), when an enabled egress set of the operator's
+    own names it, or when ``shield.allow`` has it; the result says which.
+    Otherwise *host* joins the end of the list, and the project's tasks pick
+    it up at their next start.  A built-in set that names *host* does not
+    stand in for the entry: it reaches public addresses only, and the entry
+    reaches a private one too.
 
     Raises:
         ValueError: *host* is not a host
@@ -819,7 +822,9 @@ def add_project_shield_allow(project_name: str, host: str) -> EgressEdit:
             f"{host} is the project's git upstream host, which its tasks reach already; "
             "nothing written",
         )
-    if granted_by := granting_egress_set(host, project.shield_sets, project.known_family):
+    if granted_by := granting_egress_set(
+        host, project.shield_sets, project.known_family, origin=USER_ORIGIN
+    ):
         return EgressEdit(
             cfg_path,
             False,

@@ -336,6 +336,14 @@ def test_granting_egress_set_names_the_first_set_listing_the_host(corp_set: Path
     assert granting_egress_set("other.example", ("python", "corp"), None) is None
 
 
+def test_granting_egress_set_of_one_origin_passes_over_the_other(corp_set: Path) -> None:
+    """A writer asks for a grant the operator wrote: a built-in set is not one."""
+    selection = (RECOMMENDED_SET, "corp")
+    assert granting_egress_set("pypi.org", selection, None, origin=USER_ORIGIN) is None
+    assert granting_egress_set(_CORP_HOSTS[1], selection, None, origin=USER_ORIGIN) == "corp"
+    assert granting_egress_set(_CORP_HOSTS[1], selection, None, origin=BUILT_IN_ORIGIN) is None
+
+
 # ── Host grammar ────────────────────────────────────────────────────────
 
 
