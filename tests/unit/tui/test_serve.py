@@ -331,6 +331,21 @@ class TestBasicAuthMiddleware:
         assert resp.status == 401
         assert "Refusing to read" in capsys.readouterr().err
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+    async def test_an_unreadable_record_fails_the_request_not_the_gateway(
+        self, password_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A record the gateway may not open answers 401 with a stderr line, not a 500."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        os.chmod(password_file, 0o000)
+        resp = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        assert resp.status == 401
+        assert "Cannot read" in capsys.readouterr().err
+
     async def test_missing_record_fails_closed(self, password_file: Path) -> None:
         """No record on disk means nobody authenticates, not everybody."""
         from aiohttp.test_utils import make_mocked_request
@@ -405,6 +420,30 @@ class TestWebSocketOrigin:
         headers = {**_UPGRADE, "Origin": origin, **_basic("secret")}
         resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
         assert resp.status == 403
+
+    async def test_behind_the_proxy_only_the_advertised_origin_is_ours(
+        self, password_file: Path
+    ) -> None:
+        """A TLS proxy forwards the public host over HTTP; a plain-HTTP page on that host is not ours."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, "https://tui.example.org")
+        forwarded = {**_UPGRADE, "Host": "tui.example.org", **_basic("secret")}
+        refused = await mw(
+            make_mocked_request(
+                "GET", "/ws", headers={**forwarded, "Origin": "http://tui.example.org"}
+            ),
+            _no_content,
+        )
+        passed = await mw(
+            make_mocked_request(
+                "GET", "/ws", headers={**forwarded, "Origin": "https://tui.example.org"}
+            ),
+            _no_content,
+        )
+        assert (refused.status, passed.status) == (403, 204)
 
     async def test_non_browser_upgrade_without_origin_still_needs_the_password(
         self, password_file: Path

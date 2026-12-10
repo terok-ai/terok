@@ -233,11 +233,16 @@ def _same_origin(request: web.Request, proxied: tuple[str, str, int | None] | No
 
     Scheme, host and effective port must all match, either the connection
     the request arrived on or the advertised public URL behind a proxy.
+    A request addressed to the advertised host came through that proxy,
+    whose TLS this connection does not show, so there only the advertised
+    origin counts: a plain-HTTP page on the same host is not ours.
     """
     origin = request.headers.get("Origin")
     if origin is None:
         return True
     own = _origin_key(f"{request.scheme}://{request.host}")
+    if proxied is not None and own[1] == proxied[1]:
+        return _origin_key(origin) == proxied
     return _origin_key(origin) in (own, proxied)
 
 
@@ -313,7 +318,7 @@ def _save_password(path: Path, password: str) -> str:
 
 
 class _PasswordRecordRefused(RuntimeError):
-    """The stored password record is unsafe to trust: a symlink, foreign-owned, or loose."""
+    """The stored password record cannot be used: a symlink, foreign-owned, loose, or unreadable."""
 
 
 def _load_password_record(path: Path) -> str | None:
@@ -321,9 +326,9 @@ def _load_password_record(path: Path) -> str | None:
 
     Refuses a symlink, a file not owned by the current user, or loose
     permissions — any of these would let a local peer leak or swap
-    credentials on a shared host.  The refusal is
-    [`_PasswordRecordRefused`][terok.tui.serve._PasswordRecordRefused]: startup
-    turns it into an exit, the request path into a 401.
+    credentials on a shared host — and reports a file it cannot open.
+    Each is a [`_PasswordRecordRefused`][terok.tui.serve._PasswordRecordRefused]:
+    startup turns it into an exit, the request path into a 401.
     """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -332,7 +337,7 @@ def _load_password_record(path: Path) -> str | None:
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise _PasswordRecordRefused(f"Refusing to read {path}: it is a symlink.") from exc
-        raise
+        raise _PasswordRecordRefused(f"Cannot read {path}: {exc.strerror}.") from exc
     try:
         st = os.fstat(fd)
         if st.st_uid != os.getuid():

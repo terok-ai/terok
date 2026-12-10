@@ -64,11 +64,12 @@ def test_empty_wizard_answer_means_the_remote_default() -> None:
     assert validate_branch("") is None
 
 
-@pytest.mark.parametrize("branch", ["main", "", None])
+@pytest.mark.parametrize("branch", ["main", "feature/HEAD", "", None])
 def test_project_yaml_carries_a_valid_empty_or_absent_branch(branch: str | None) -> None:
     assert RawGitSection.model_validate({"default_branch": branch}).default_branch == branch
 
 
-def test_project_yaml_refuses_a_branch_that_breaks_the_templates() -> None:
+@pytest.mark.parametrize("branch", ['main"\nRUN evil', "HEAD"])
+def test_project_yaml_refuses_a_branch_git_or_the_templates_refuse(branch: str) -> None:
     with pytest.raises(ValidationError, match="Invalid branch name"):
-        RawGitSection.model_validate({"default_branch": 'main"\nRUN evil'})
+        RawGitSection.model_validate({"default_branch": branch})
