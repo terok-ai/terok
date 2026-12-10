@@ -545,6 +545,13 @@ def test_egress_set_users_counts_a_project_that_the_schema_refuses() -> None:
     assert users["corp"] == (_NAME, "refused")
 
 
+def test_egress_set_users_lists_a_project_once_for_a_set_it_names_twice() -> None:
+    """The file is read as written, and a set written twice is still one use of it."""
+    with project_env(_HEAD + "shield:\n  sets: [corp, python, corp]\n", project_name=_NAME):
+        users = egress_set_users()
+    assert users == {"corp": (_NAME,), "python": (_NAME,)}
+
+
 @pytest.mark.parametrize(
     "shield",
     [
