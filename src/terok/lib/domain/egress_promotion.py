@@ -115,6 +115,7 @@ from ..util.net import git_remote_host
 
 if TYPE_CHECKING:
     from terok.lib.integrations.sandbox import (
+        AllowResult,
         DnsTier,
         HarvestEntry,
         HarvestReport,
@@ -880,6 +881,22 @@ def _apply_to_task(
         else:
             waits = "it picks it up at its next start or policy reload"
         return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
+    return _after_allow(task, granted, target, lift=lift, private=private, lifts_it=lifts_it)
+
+
+def _after_allow(
+    task: _TaskContext,
+    granted: AllowResult,
+    target: str,
+    *,
+    lift: bool,
+    private: bool,
+    lifts_it: str,
+) -> _Applied:
+    """What an allow that shield took did for the task: from a lift that grants nothing to addresses applied now.
+
+    The second half of ``_apply_to_task``, which says what each result means.
+    """
     if granted.lifted and not private:
         when = "now" if granted.live else "from its next start"
         return _Applied(
