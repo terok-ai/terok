@@ -141,7 +141,8 @@ def test_allow_writes_a_host_that_only_a_built_in_set_names() -> None:
     """A built-in set reaches public addresses only, so it does not stand in for the entry."""
     with _project(_HAND_WRITTEN) as path:
         edit = add_project_shield_allow(_NAME, "pypi.org")
-        assert edit.changed and edit.path == path
+        assert edit.changed
+        assert edit.path == path
         assert load_project(_NAME).shield_allow == ("ftp.mirror.example.org", "pypi.org")
 
 
