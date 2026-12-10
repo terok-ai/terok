@@ -51,6 +51,11 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
+def cleartext_allowed() -> bool:
+    """Whether the operator declared the network trusted for plain HTTP beyond loopback."""
+    return os.environ.get(ALLOW_CLEARTEXT_ENV, "").strip().lower() in ("1", "true", "yes")
+
+
 def require_cleartext_opt_in(host: str, *, what: str) -> None:
     """Refuse *what* beyond loopback unless ``TEROK_ALLOW_CLEARTEXT`` says the network is trusted.
 
@@ -59,9 +64,7 @@ def require_cleartext_opt_in(host: str, *, what: str) -> None:
     anything beyond a trusted LAN is a TLS reverse proxy in front of a
     loopback listener; the opt-in states that this network is trusted.
     """
-    if is_loopback_host(host):
-        return
-    if os.environ.get(ALLOW_CLEARTEXT_ENV, "").strip().lower() in ("1", "true", "yes"):
+    if is_loopback_host(host) or cleartext_allowed():
         return
     raise SystemExit(
         f"{what} would travel as plain HTTP beyond loopback ({host}).  Keep the listener on "

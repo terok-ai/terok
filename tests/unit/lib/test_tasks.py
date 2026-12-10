@@ -1126,7 +1126,7 @@ class TestEnsureToadRunning:
         """Preload task metadata as if a toad launch had already succeeded."""
         project = load_project(project_name)
         meta, dossier_handle = load_task_meta(project.name, task_id, "toad")
-        meta.update({"mode": "toad", "web_port": port, "web_token": token})
+        meta.update({"mode": "toad", "web_port": port, "web_token": token, "web_bind": "127.0.0.1"})
         write_task_meta(dossier_handle, meta)
         (project.tasks_root / str(task_id) / "agent-config").mkdir(parents=True, exist_ok=True)
 

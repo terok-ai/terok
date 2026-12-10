@@ -35,7 +35,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
     mock_runtime.container.return_value.mounts = [
         (str(project.tasks_root / "1" / WORKSPACE_DANGEROUS_DIRNAME), str(WORKSPACE_ROOT))
     ]
-    meta = {"mode": "cli", "unrestricted": False, "debug": True}
+    meta = {"mode": "cli", "unrestricted": False, "debug": True, "web_bind": "127.0.0.1"}
     with (
         patch.object(restart, "load_project", return_value=project),
         patch.object(restart, "validate_host_setup"),

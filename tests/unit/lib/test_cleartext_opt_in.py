@@ -51,26 +51,41 @@ def test_the_opt_in_allows_a_trusted_lan(monkeypatch: pytest.MonkeyPatch, value:
     require_cleartext_opt_in("lanbox", what="A password")
 
 
-def test_retained_toad_container_republishing_beyond_loopback_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("meta", "allowed"),
+    [
+        ({"web_bind": "127.0.0.1"}, True),
+        ({"web_bind": "[::1]"}, True),
+        ({"web_bind": "0.0.0.0"}, False),
+        ({}, False),
+    ],
+    ids=["loopback", "loopback-v6", "lan", "unrecorded"],
+)
+def test_resuming_a_toad_container_meets_the_policy_of_its_publication(
+    meta: dict, allowed: bool
 ) -> None:
-    """A restart replays the recorded publication, so it meets the same policy before podman start."""
-    from terok.lib.orchestration.task_runners.restart import _start_and_report_restart
+    """The retained publication is judged, and an unrecorded one is not presumed loopback."""
+    from terok.lib.orchestration.task_runners.restart import _require_retained_publication_allowed
 
-    restart = "terok.lib.orchestration.task_runners.restart"
-    with project_env(f"project:\n  id: {_PROJECT}\n", project_name=_PROJECT), mock_git_config():
-        from terok.lib.core.projects import load_project
+    if allowed:
+        _require_retained_publication_allowed("1", meta)
+    else:
+        with pytest.raises(SystemExit, match=ALLOW_CLEARTEXT_ENV):
+            _require_retained_publication_allowed("1", meta)
 
-        project = load_project(_PROJECT)
-        meta = {"web_bind": "0.0.0.0", "web_port": 8080, "web_token": "tok"}
-        with (
-            patch(f"{restart}._podman_start") as start,
-            pytest.raises(SystemExit, match=ALLOW_CLEARTEXT_ENV),
-        ):
-            _start_and_report_restart(
-                project, "1", "toad", "ctr", meta, Path("/tmp/terok-testing/m")
-            )
-    start.assert_not_called()
+
+def test_an_unrecorded_publication_names_recreation_as_the_way_out() -> None:
+    from terok.lib.orchestration.task_runners.restart import _require_retained_publication_allowed
+
+    with pytest.raises(SystemExit, match="--recreate"):
+        _require_retained_publication_allowed("1", {})
+
+
+def test_the_opt_in_resumes_an_unrecorded_publication(monkeypatch: pytest.MonkeyPatch) -> None:
+    from terok.lib.orchestration.task_runners.restart import _require_retained_publication_allowed
+
+    monkeypatch.setenv(ALLOW_CLEARTEXT_ENV, "1")
+    _require_retained_publication_allowed("1", {})
 
 
 def test_toad_link_beyond_loopback_is_refused_before_any_port_is_taken(

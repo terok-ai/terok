@@ -453,12 +453,92 @@ def test_task_restart_recreate_asks_about_leaked_credentials_before_the_teardown
         run_cli.assert_not_called()
 
 
+def test_task_restart_refuses_before_stopping_a_toad_published_beyond_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A LAN publication without the opt-in is refused before the running container is touched."""
+    monkeypatch.delenv("TEROK_ALLOW_CLEARTEXT", raising=False)
+    project_name = "proj_restart_toad_lan"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name, mode="toad")
+        update_task_meta(
+            ctx, project_name, task_id, web_port=8080, web_token="tok", web_bind="0.0.0.0"
+        )
+
+        runtime_mock = _mock_runtime(_mock_container(state="running"))
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
+            patch("terok.lib.orchestration.task_runners.restart._stop_running_container") as stop,
+            patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
+            pytest.raises(SystemExit, match="TEROK_ALLOW_CLEARTEXT"),
+        ):
+            task_restart(project_name, task_id)
+
+        stop.assert_not_called()
+        sandbox.return_value.rm.assert_not_called()
+
+
+def test_task_restart_recreate_checks_the_public_host_before_removing_a_toad_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A recreation that would publish beyond loopback is refused with the old container kept."""
+    monkeypatch.delenv("TEROK_ALLOW_CLEARTEXT", raising=False)
+    monkeypatch.setenv("TEROK_PUBLIC_HOST", "lanbox")
+    project_name = "proj_recreate_toad_lan"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name, mode="toad")
+        update_task_meta(
+            ctx, project_name, task_id, web_port=8080, web_token="tok", web_bind="127.0.0.1"
+        )
+
+        runtime_mock = _mock_runtime(_mock_container(state="exited"))
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
+            patch("terok.lib.orchestration.task_runners.restart._validate_restart_preconditions"),
+            patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
+            patch("terok.lib.orchestration.task_runners.restart.task_run_toad") as run_toad,
+            pytest.raises(SystemExit, match="TEROK_ALLOW_CLEARTEXT"),
+        ):
+            task_restart(project_name, task_id, fresh=True)
+
+        sandbox.return_value.rm.assert_not_called()
+        run_toad.assert_not_called()
+
+
+def test_task_restart_recreate_skips_the_credential_question_under_vault_bypass() -> None:
+    """The recreation preflight follows the launch: no vault, no leaked-credential question."""
+    project_name = "proj_recreate_bypass"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name)
+
+        runtime_mock = _mock_runtime(_mock_container(state="exited"))
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
+            patch(
+                "terok.lib.orchestration.task_runners.restart.get_vault_bypass", return_value=True
+            ),
+            patch(
+                "terok.lib.orchestration.task_runners.restart.confirm_leaked_credentials"
+            ) as confirm,
+            patch("terok.lib.orchestration.task_runners.restart._sandbox"),
+            patch("terok.lib.orchestration.task_runners.restart.task_run_cli"),
+        ):
+            capture_stdout(task_restart, project_name, task_id, fresh=True)
+
+        confirm.assert_not_called()
+
+
 def test_task_restart_missing_toad_container_recreates_via_toad_runner() -> None:
     """A gone toad container takes the recreate rung through the toad runner."""
     project_name = "proj_restart_toad_gone"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name, mode="toad")
-        update_task_meta(ctx, project_name, task_id, web_port=8080, web_token="tok")
+        update_task_meta(
+            ctx, project_name, task_id, web_port=8080, web_token="tok", web_bind="127.0.0.1"
+        )
 
         runtime_mock = _mock_runtime(_mock_container(state=None))
         with (
@@ -714,7 +794,9 @@ def test_task_restart_port_unavailable_aborts_before_stopping() -> None:
     project_name = "proj_restart_port"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name, mode="toad")
-        update_task_meta(ctx, project_name, task_id, web_port=8080, web_token="tok")
+        update_task_meta(
+            ctx, project_name, task_id, web_port=8080, web_token="tok", web_bind="127.0.0.1"
+        )
 
         container = _mock_container(state="running")
         runtime_mock = _mock_runtime(container)
@@ -739,7 +821,9 @@ def test_task_restart_toad_rehydrates_token_and_prints_url() -> None:
     project_name = "proj_restart_toad"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name, mode="toad")
-        update_task_meta(ctx, project_name, task_id, web_port=8080, web_token="sekret")
+        update_task_meta(
+            ctx, project_name, task_id, web_port=8080, web_token="sekret", web_bind="127.0.0.1"
+        )
 
         container = _mock_container(state="running")
         runtime_mock = _mock_runtime(container)
