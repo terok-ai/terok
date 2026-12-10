@@ -26,6 +26,7 @@ import sys
 from base64 import b64decode, urlsafe_b64decode, urlsafe_b64encode
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from ..lib.api import get_config
 from ..lib.util.ansi import red, supports_color
@@ -70,8 +71,8 @@ def main() -> None:
 
     _require_textual_serve()
     _warn_if_cleartext_basic_auth(args.host, args.public_url)
-    stored_hash = _bootstrap_password(path)
-    server = _build_server("terok-tui", args.host, args.port, args.public_url, stored_hash)
+    _bootstrap_password(path)
+    server = _build_server("terok-tui", args.host, args.port, args.public_url, path)
     display_url = args.public_url or f"http://{url_host(args.host)}:{args.port}/"
     print(
         f"terok-web: serving at {display_url} (user '{_AUTH_USER}', hash in {path})",
@@ -91,7 +92,10 @@ def _set_password(path: Path) -> None:
 
 def _bootstrap_password(path: Path) -> str:
     """Stored scrypt record for the serve password, minting one on first run."""
-    existing = _load_password_record(path)
+    try:
+        existing = _load_password_record(path)
+    except _PasswordRecordRefused as refused:
+        raise SystemExit(str(refused)) from refused
     if existing is not None:
         return existing
     fresh = secrets.token_urlsafe(16)
@@ -133,7 +137,7 @@ def _print_first_run_banner(password: str) -> None:
 
 
 def _build_server(
-    command: str, host: str, port: int, public_url: str | None, stored_hash: str
+    command: str, host: str, port: int, public_url: str | None, password_path: Path
 ) -> Server:
     """A textual-serve [`Server`][asyncio.Server] with Basic-auth middleware already attached.
 
@@ -143,7 +147,7 @@ def _build_server(
     """
     from textual_serve.server import Server
 
-    mw = _basic_auth_middleware(stored_hash)
+    mw = _basic_auth_middleware(password_path, public_url)
     server = Server(command, host=host, port=port, public_url=public_url)
     original_make_app = server._make_app
 
@@ -159,23 +163,38 @@ def _build_server(
     return server
 
 
-def _basic_auth_middleware(stored_hash: str) -> Callable[..., Awaitable[web.StreamResponse]]:
-    """Basic-auth gate that verifies the user's password against *stored_hash*.
+def _basic_auth_middleware(
+    password_path: Path, public_url: str | None
+) -> Callable[..., Awaitable[web.StreamResponse]]:
+    """Basic-auth gate on the stored record, same-origin on WebSocket upgrades.
 
+    The record at *password_path* is read on every request, which is what
+    lets ``--set-password`` take effect on the next request rather than
+    the next restart: one small file read beside a full scrypt verify,
+    which stays as the deliberate rate limit against online guessing.
     Browsers cache Basic credentials for the origin, so the prompt fires
-    at most once per session.  Each request still pays a full scrypt
-    verify — deliberate rate limit against online guessing.
+    at most once per session.
+
+    A browser also attaches those cached credentials to a WebSocket
+    handshake whichever page opened it, so an upgrade is accepted only
+    from a page this server serves: its ``Origin`` must name the host the
+    request arrived at, or the advertised *public_url* behind a proxy.
     """
     from aiohttp import web
 
     challenge = {"WWW-Authenticate": f'Basic realm="{_AUTH_REALM}"'}
     user_prefix = f"{_AUTH_USER}:".encode()
+    proxied = _origin_key(public_url) if public_url else None
 
     @web.middleware
     async def mw(
         request: web.Request,
         handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
     ) -> web.StreamResponse:
+        if request.headers.get("Upgrade", "").lower() == "websocket" and not _same_origin(
+            request, proxied
+        ):
+            return web.Response(status=403, text="Forbidden: cross-origin WebSocket")
         header = request.headers.get("Authorization", "")
         scheme, _, payload = header.partition(" ")
         if scheme.lower() == "basic":
@@ -185,11 +204,46 @@ def _basic_auth_middleware(stored_hash: str) -> Callable[..., Awaitable[web.Stre
                 decoded = b""
             if decoded.startswith(user_prefix):
                 candidate = decoded[len(user_prefix) :].decode("utf-8", errors="replace")
-                if _verify_password(candidate, stored_hash):
+                try:
+                    stored = _load_password_record(password_path)
+                except _PasswordRecordRefused as refused:
+                    # The record is the operator's to repair; the gateway stays up
+                    # and this request fails closed.
+                    print(f"terok-web: {refused}", file=sys.stderr)
+                    stored = None
+                if stored is not None and _verify_password(candidate, stored):
                     return await handler(request)
         return web.Response(status=401, headers=challenge, text="Unauthorized")
 
     return mw
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin_key(url: str) -> tuple[str, str, int | None]:
+    """The (scheme, host, port) a browser compares origins by, with default ports made explicit."""
+    parts = urlsplit(url)
+    scheme = {"ws": "http", "wss": "https"}.get(parts.scheme.lower(), parts.scheme.lower())
+    return scheme, (parts.hostname or "").lower(), parts.port or _DEFAULT_PORTS.get(scheme)
+
+
+def _same_origin(request: web.Request, proxied: tuple[str, str, int | None] | None) -> bool:
+    """Whether a browser's ``Origin`` names this server; a request without one is not a browser's.
+
+    Scheme, host and effective port must all match, either the connection
+    the request arrived on or the advertised public URL behind a proxy.
+    A request addressed to the advertised host came through that proxy,
+    whose TLS this connection does not show, so there only the advertised
+    origin counts: a plain-HTTP page on the same host is not ours.
+    """
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+    own = _origin_key(f"{request.scheme}://{request.host}")
+    if proxied is not None and own[1] == proxied[1]:
+        return _origin_key(origin) == proxied
+    return _origin_key(origin) in (own, proxied)
 
 
 # ── scrypt hashing ──────────────────────────────────────────────────────
@@ -263,12 +317,18 @@ def _save_password(path: Path, password: str) -> str:
     return record
 
 
+class _PasswordRecordRefused(RuntimeError):
+    """The stored password record cannot be used: a symlink, foreign-owned, loose, or unreadable."""
+
+
 def _load_password_record(path: Path) -> str | None:
     """Stored scrypt record at *path*, or ``None`` when no file exists.
 
     Refuses a symlink, a file not owned by the current user, or loose
     permissions — any of these would let a local peer leak or swap
-    credentials on a shared host.
+    credentials on a shared host — and reports a file it cannot open.
+    Each is a [`_PasswordRecordRefused`][terok.tui.serve._PasswordRecordRefused]:
+    startup turns it into an exit, the request path into a 401.
     """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -276,16 +336,16 @@ def _load_password_record(path: Path) -> str | None:
         return None
     except OSError as exc:
         if exc.errno == errno.ELOOP:
-            raise SystemExit(f"Refusing to read {path}: it is a symlink.") from exc
-        raise
+            raise _PasswordRecordRefused(f"Refusing to read {path}: it is a symlink.") from exc
+        raise _PasswordRecordRefused(f"Cannot read {path}: {exc.strerror}.") from exc
     try:
         st = os.fstat(fd)
         if st.st_uid != os.getuid():
-            raise SystemExit(
+            raise _PasswordRecordRefused(
                 f"Refusing to read {path}: owned by uid {st.st_uid}, not {os.getuid()}."
             )
         if stat.S_IMODE(st.st_mode) & 0o077:
-            raise SystemExit(
+            raise _PasswordRecordRefused(
                 f"Refusing to read {path}: mode {oct(stat.S_IMODE(st.st_mode))}, expected 0600."
             )
         return os.read(fd, 4096).decode().strip() or None

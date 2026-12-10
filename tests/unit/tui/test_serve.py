@@ -164,7 +164,9 @@ class TestPasswordHashing:
         path = tmp_path / "pw"
         _save_password(path, "s3cret")
         os.chmod(path, 0o644)
-        with pytest.raises(SystemExit, match="mode "):
+        from terok.tui.serve import _PasswordRecordRefused
+
+        with pytest.raises(_PasswordRecordRefused, match="mode "):
             _load_password_record(path)
 
 
@@ -244,50 +246,226 @@ class TestBootstrap:
         assert "Password:" not in second_err
 
 
+@pytest.fixture
+def password_file(tmp_path: Path) -> Path:
+    """A stored record for the password ``secret``."""
+    from terok.tui.serve import _save_password
+
+    path = tmp_path / "serve.password"
+    _save_password(path, "secret")
+    return path
+
+
+def _basic(password: str) -> dict[str, str]:
+    from base64 import b64encode
+
+    return {"Authorization": "Basic " + b64encode(f"terok:{password}".encode()).decode()}
+
+
+async def _no_content(_request: object) -> object:
+    from aiohttp import web
+
+    return web.Response(status=204)
+
+
 class TestBasicAuthMiddleware:
     """Tests for the basic-auth aiohttp middleware."""
 
-    async def test_rejects_without_credentials(self) -> None:
+    async def test_rejects_without_credentials(self, password_file: Path) -> None:
         """A request without Authorization gets a 401 + Basic challenge."""
         from aiohttp.test_utils import make_mocked_request
 
-        from terok.tui.serve import _basic_auth_middleware, _hash_password
+        from terok.tui.serve import _basic_auth_middleware
 
-        mw = _basic_auth_middleware(_hash_password("secret"))
+        mw = _basic_auth_middleware(password_file, None)
         req = make_mocked_request("GET", "/")
         resp = await mw(req, lambda _: None)
         assert resp.status == 401
         assert "Basic" in resp.headers["WWW-Authenticate"]
 
-    async def test_accepts_correct_credentials(self) -> None:
+    async def test_accepts_correct_credentials(self, password_file: Path) -> None:
         """Valid Basic auth passes through to the inner handler."""
-        from base64 import b64encode
-
-        from aiohttp import web
         from aiohttp.test_utils import make_mocked_request
 
-        from terok.tui.serve import _basic_auth_middleware, _hash_password
+        from terok.tui.serve import _basic_auth_middleware
 
-        mw = _basic_auth_middleware(_hash_password("secret"))
-        token = b64encode(b"terok:secret").decode()
-        req = make_mocked_request("GET", "/", headers={"Authorization": f"Basic {token}"})
-
-        async def inner(_request: web.Request) -> web.Response:
-            return web.Response(status=204)
-
-        resp = await mw(req, inner)
+        mw = _basic_auth_middleware(password_file, None)
+        req = make_mocked_request("GET", "/", headers=_basic("secret"))
+        resp = await mw(req, _no_content)
         assert resp.status == 204
 
-    async def test_rejects_wrong_password(self) -> None:
+    async def test_rejects_wrong_password(self, password_file: Path) -> None:
         """Wrong password still yields a 401 rather than passing through."""
-        from base64 import b64encode
-
         from aiohttp.test_utils import make_mocked_request
 
-        from terok.tui.serve import _basic_auth_middleware, _hash_password
+        from terok.tui.serve import _basic_auth_middleware
 
-        mw = _basic_auth_middleware(_hash_password("secret"))
-        token = b64encode(b"terok:wrong").decode()
-        req = make_mocked_request("GET", "/", headers={"Authorization": f"Basic {token}"})
+        mw = _basic_auth_middleware(password_file, None)
+        req = make_mocked_request("GET", "/", headers=_basic("wrong"))
         resp = await mw(req, lambda _: None)
         assert resp.status == 401
+
+    async def test_new_password_applies_without_a_restart(self, password_file: Path) -> None:
+        """``--set-password`` rewrites the record; the running gateway follows on the next request."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware, _save_password
+
+        mw = _basic_auth_middleware(password_file, None)
+        _save_password(password_file, "rotated")
+        old = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        new = await mw(make_mocked_request("GET", "/", headers=_basic("rotated")), _no_content)
+        assert (old.status, new.status) == (401, 204)
+
+    async def test_a_loose_record_fails_the_request_not_the_gateway(
+        self, password_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A chmod gone wrong on the record yields 401s and a stderr line, not a dead server."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        os.chmod(password_file, 0o644)
+        resp = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        assert resp.status == 401
+        assert "Refusing to read" in capsys.readouterr().err
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+    async def test_an_unreadable_record_fails_the_request_not_the_gateway(
+        self, password_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A record the gateway may not open answers 401 with a stderr line, not a 500."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        os.chmod(password_file, 0o000)
+        resp = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        assert resp.status == 401
+        assert "Cannot read" in capsys.readouterr().err
+
+    async def test_missing_record_fails_closed(self, password_file: Path) -> None:
+        """No record on disk means nobody authenticates, not everybody."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        password_file.unlink()
+        resp = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        assert resp.status == 401
+
+
+_UPGRADE = {"Upgrade": "websocket", "Connection": "Upgrade", "Host": "localhost:8566"}
+
+
+class TestWebSocketOrigin:
+    """A WebSocket handshake carries cached credentials from any page; only our own page may open one."""
+
+    async def test_cross_origin_upgrade_is_refused_despite_credentials(
+        self, password_file: Path
+    ) -> None:
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        headers = {**_UPGRADE, "Origin": "http://evil.example", **_basic("secret")}
+        resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
+        assert resp.status == 403
+
+    @pytest.mark.parametrize(
+        ("public_url", "origin"),
+        [
+            (None, "http://localhost:8566"),
+            (None, "http://LOCALHOST:8566"),
+            ("https://tui.example.org", "https://tui.example.org"),
+            ("https://tui.example.org:443", "https://tui.example.org"),
+            ("https://tui.example.org", "https://tui.example.org:443"),
+        ],
+        ids=["own-host", "case-insensitive", "advertised-proxy", "explicit-443", "origin-443"],
+    )
+    async def test_own_origin_upgrade_passes(
+        self, password_file: Path, public_url: str | None, origin: str
+    ) -> None:
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, public_url)
+        headers = {**_UPGRADE, "Origin": origin, **_basic("secret")}
+        resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
+        assert resp.status == 204
+
+    @pytest.mark.parametrize(
+        ("public_url", "origin"),
+        [
+            ("https://tui.example.org", "http://tui.example.org"),
+            ("https://tui.example.org", "https://tui.example.org:8443"),
+            (None, "https://localhost:8566"),
+        ],
+        ids=["scheme", "port", "scheme-direct"],
+    )
+    async def test_same_authority_different_origin_is_refused(
+        self, password_file: Path, public_url: str | None, origin: str
+    ) -> None:
+        """An origin is scheme, host and port together; a matching authority alone is not ours."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, public_url)
+        headers = {**_UPGRADE, "Origin": origin, **_basic("secret")}
+        resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
+        assert resp.status == 403
+
+    async def test_behind_the_proxy_only_the_advertised_origin_is_ours(
+        self, password_file: Path
+    ) -> None:
+        """A TLS proxy forwards the public host over HTTP; a plain-HTTP page on that host is not ours."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, "https://tui.example.org")
+        forwarded = {**_UPGRADE, "Host": "tui.example.org", **_basic("secret")}
+        refused = await mw(
+            make_mocked_request(
+                "GET", "/ws", headers={**forwarded, "Origin": "http://tui.example.org"}
+            ),
+            _no_content,
+        )
+        passed = await mw(
+            make_mocked_request(
+                "GET", "/ws", headers={**forwarded, "Origin": "https://tui.example.org"}
+            ),
+            _no_content,
+        )
+        assert (refused.status, passed.status) == (403, 204)
+
+    async def test_non_browser_upgrade_without_origin_still_needs_the_password(
+        self, password_file: Path
+    ) -> None:
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        ok = await mw(
+            make_mocked_request("GET", "/ws", headers={**_UPGRADE, **_basic("secret")}), _no_content
+        )
+        anon = await mw(make_mocked_request("GET", "/ws", headers=_UPGRADE), _no_content)
+        assert (ok.status, anon.status) == (204, 401)
+
+    async def test_origin_is_only_checked_on_upgrades(self, password_file: Path) -> None:
+        """Plain page loads keep working from anywhere; Basic auth alone guards them."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        headers = {"Origin": "http://evil.example", "Host": "localhost:8566", **_basic("secret")}
+        resp = await mw(make_mocked_request("GET", "/", headers=headers), _no_content)
+        assert resp.status == 204
