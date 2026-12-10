@@ -304,15 +304,17 @@ branch name is written into."""
 def validate_branch_name(branch: str) -> None:
     """Refuse a branch name git would refuse, or one the project templates cannot carry.
 
-    Mirrors ``git check-ref-format --branch``: no control characters, no
-    ``..`` or ``@{``, no leading ``-``, no trailing ``.``, and no path
-    component that is empty, starts with ``.`` or ends in ``.lock``.
-    Raises ValueError naming the offending value.
+    Mirrors ``git check-ref-format --branch``: not ``HEAD`` or ``@``, no
+    control or invisible format characters, no ``..`` or ``@{``, no leading
+    ``-``, no trailing ``.``, and no path component that is empty, starts
+    with ``.`` or ends in ``.lock``.  Invisible characters are refused on
+    purpose: git tolerates them, but a name an operator cannot see whole
+    has no place in a project file.  Raises ValueError naming the value.
     """
     components = branch.split("/")
     offending = (
         not branch
-        or branch == "@"
+        or branch in ("@", "HEAD")
         or any(
             ch in _BRANCH_FORBIDDEN_CHARS or unicodedata.category(ch).startswith("C")
             for ch in branch

