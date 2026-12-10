@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -52,6 +53,10 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
+_DOMAIN_RE = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
+"""Dot-separated labels of letters, digits and hyphens: what a wildcard DNS record can sit under."""
+
+
 def _is_ip_literal(host: str) -> bool:
     try:
         ipaddress.ip_address(host.strip("[]"))
@@ -65,9 +70,9 @@ class PublicHost:
     """The host task web links advertise, as ``TEROK_PUBLIC_HOST`` spells it.
 
     A name or address is advertised as given.  A value with a leading dot
-    is a suffix: each task is advertised at its own name, container name
-    in front, so a browser keeps one gate cookie per task rather than one
-    per host.  Browsers resolve any name under ``.localhost`` to loopback
+    is a suffix: each task is advertised at its own name, task id and
+    project name in front, so a browser keeps one gate cookie per task
+    rather than one per host.  Browsers resolve any name under ``.localhost`` to loopback
     by themselves; any other suffix needs a wildcard DNS record the
     operator provides.
     """
@@ -84,15 +89,15 @@ class PublicHost:
         if not value.startswith("."):
             return cls(value, per_task=False)
         suffix = value[1:]
-        if not suffix or _is_ip_literal(suffix):
+        if not _DOMAIN_RE.fullmatch(suffix) or _is_ip_literal(suffix):
             raise ValueError(
                 f"{value!r}: a leading dot puts each task's name in front of a domain name"
             )
         return cls(suffix, per_task=True)
 
-    def for_task(self, cname: str) -> str:
-        """The host advertised for the task whose container is *cname*."""
-        return f"{cname}.{self.base}" if self.per_task else self.base
+    def for_task(self, project_name: str, task_id: str) -> str:
+        """The host advertised for one task: its id and its project in front of the suffix."""
+        return f"{task_id}.{project_name}.{self.base}" if self.per_task else self.base
 
 
 def cleartext_allowed() -> bool:

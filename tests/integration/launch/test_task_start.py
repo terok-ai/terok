@@ -23,7 +23,7 @@ from terok.lib.core.setup import complete_setup
 from terok.lib.integrations.executor import ensure_sandbox_ready
 from tests.test_utils import assert_task_id
 from tests.testfs import CURRENT_CONTAINER_PROTOCOL
-from tests.testnet import EXAMPLE_UPSTREAM_URL, LOCALHOST, localhost_url
+from tests.testnet import EXAMPLE_UPSTREAM_URL, LOCALHOST
 
 from ..conftest import _reset_layered_config_caches
 from ..helpers import TerokIntegrationEnv, write_fake_podman
@@ -101,7 +101,7 @@ def _extract_task_id(stdout: str) -> str:
 
 def _extract_web_port(stdout: str) -> int:
     """Extract the dynamically allocated web port from '- URL:  http://...:PORT/' output."""
-    match = re.search(r"URL:\s+http://[\d.]+:(\d+)/", stdout)
+    match = re.search(r"URL:\s+http://[^/\s]+:(\d+)/", stdout)
     assert match, f"Could not extract web port from: {stdout!r}"
     return int(match.group(1))
 
@@ -175,14 +175,15 @@ class TestLaunchWorkflows:
         # terok-toad-entry (in-container supervisor) starts Caddy + toad;
         # terok only forwards the public URL now.
         assert "terok-toad-entry" in args[-1]
-        assert f"--public-url {localhost_url(web_port).rstrip('/')}" in args[-1]
+        task_url = f"http://{tid}.{PROJECT_NAME}.localhost:{web_port}/"
+        assert f"--public-url {task_url.rstrip('/')}" in args[-1]
         assert meta["mode"] == "toad"
         assert meta["web_port"] == web_port
         assert isinstance(meta.get("web_token"), str) and meta["web_token"]
         assert meta["unrestricted"] is True
         # The printed URL seeds Caddy's cookie on first hit — it must
         # carry the same token we persisted in task metadata.
-        assert f"{localhost_url(web_port)}?token={meta['web_token']}" in result.stdout
+        assert f"{task_url}?token={meta['web_token']}" in result.stdout
 
     def test_task_restart_starts_existing_stopped_container(
         self, terok_env: TerokIntegrationEnv, tmp_path: Path

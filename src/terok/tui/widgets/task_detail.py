@@ -16,7 +16,6 @@ from ...lib.api import (
     DEBUG_BADGE,
     STATUS_DISPLAY,
     TaskMeta,
-    container_name,
     dns_tier_label,
     get_config,
     mode_info,
@@ -141,10 +140,8 @@ def render_task_details(
     if task.status == "running" and image_old:
         lines.append(Text.assemble("Image:     ", Text("old", style=warning_style)))
     if task.web_port:
-        host = get_config().public_host.for_task(
-            container_name(task.project_name, "toad", task.task_id)
-        )
-        base_url = f"http://{url_host(host)}:{task.web_port}/"
+        host = get_config().public_host.for_task(task.project_name, task.task_id)
+        base_url = f"http://{url_host(host)}:{task.web_port}/"  # NOSONAR - loopback link by design; TEROK_ALLOW_CLEARTEXT gates the rest
         # Token in the query is what Caddy trades for its auth cookie.
         # Render the full URL verbatim so users without OSC-8 support
         # (and copy-paste) still get the tokenised URL.

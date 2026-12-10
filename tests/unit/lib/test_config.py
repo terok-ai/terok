@@ -169,7 +169,7 @@ def test_get_public_host_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_get_public_host_suffix_names_each_task(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEROK_PUBLIC_HOST", ".lan.example")
-    assert cfg.get_public_host().for_task("proj-toad-h0shm") == "proj-toad-h0shm.lan.example"
+    assert cfg.get_public_host().for_task("proj", "h0shm") == "h0shm.proj.lan.example"
 
 
 @pytest.mark.parametrize("value", [".", ".127.0.0.1", ".[::1]"])

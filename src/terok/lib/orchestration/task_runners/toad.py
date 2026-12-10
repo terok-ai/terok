@@ -119,7 +119,7 @@ def task_run_toad(
 
     public = get_public_host()
     require_cleartext_opt_in(public.base, what="The task web link, token included,")
-    host = public.for_task(cname)
+    host = public.for_task(project.name, task_id)
 
     # New container — allocate a fresh port.
     port = assign_web_port(project.name, task_id)

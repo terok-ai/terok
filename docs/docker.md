@@ -96,7 +96,7 @@ Behind nginx with TLS:
 ### One name per toad task
 
 On loopback each toad task is advertised at its own name, such as
-`myproject-toad-v9krt.localhost`. Browsers resolve any name under
+`v9krt.myproject.localhost`. Browsers resolve any name under
 `.localhost` to loopback by themselves, and a browser keeps its gate
 cookie per host, so the tasks' cookies stay apart. With a plain
 `TEROK_PUBLIC_HOST` every task is advertised at the same host, and the
@@ -153,7 +153,7 @@ bind-mount ownership) and then drops to `podman` internally.
 | Variable | Purpose |
 |----------|---------|
 | `TEROK_PUBLIC_URL` | Browser-facing URL for the web TUI (passed to `terok-web --public-url` by the entrypoint) |
-| `TEROK_PUBLIC_HOST` | Host advertised in toad links. The default `.localhost` gives each task its own name, `<container>.localhost`. A plain name or address is advertised as is; a leading dot puts each task's container name in front of it, which beyond loopback needs a wildcard DNS record. A non-loopback value also publishes the toad ports on all interfaces |
+| `TEROK_PUBLIC_HOST` | Host advertised in toad links. The default `.localhost` gives each task its own name, `<task>.<project>.localhost`. A plain name or address is advertised as is; a leading dot puts each task's id and project in front of it, which beyond loopback needs a wildcard DNS record. A non-loopback value also publishes the toad ports on all interfaces |
 | `TEROK_ALLOW_CLEARTEXT` | Allow plain HTTP beyond loopback for `terok-web` and toad links (the entrypoint sets `1`; a trusted LAN only, otherwise use a TLS reverse proxy) |
 
 ## Known limitations

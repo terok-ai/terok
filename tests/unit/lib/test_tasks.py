@@ -640,7 +640,7 @@ class TestTask:
             # The in-container supervisor (``terok-toad-entry``) now owns
             # the port wiring; terok only passes --public-url through.
             assert bash_cmd.startswith("terok-toad-entry")
-            assert f"--public-url http://{project_name}-toad-{tid}.localhost:7861" in bash_cmd
+            assert f"--public-url http://{tid}.{project_name}.localhost:7861" in bash_cmd
 
             # Host publishes port 8080 (Caddy); toad listens on loopback
             # 8081 inside the container and is not published.

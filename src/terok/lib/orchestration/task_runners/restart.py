@@ -566,7 +566,7 @@ def _print_reach_footer(
         port = meta.get("web_port")
         token = meta.get("web_token")
         if isinstance(port, int) and isinstance(token, str):
-            url = _toad_browser_url(get_public_host().for_task(cname), port, token)
+            url = _toad_browser_url(get_public_host().for_task(project.name, task_id), port, token)
             print(f"Toad: {_hyperlink(_blue(url, color_enabled), url, enabled=color_enabled)}")
 
 

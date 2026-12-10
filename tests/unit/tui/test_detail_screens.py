@@ -275,10 +275,13 @@ class TestRenderHelpers:
             web_token="tok",
         )
         config = mock.Mock(public_host=PublicHost("localhost", per_task=True))
-        with mock.patch("terok.tui.widgets.task_detail.get_config", return_value=config):
+        with mock.patch.dict(
+            widgets.render_task_details.__globals__,
+            {"get_config": mock.Mock(return_value=config)},
+        ):
             text = str(widgets.render_task_details(task, project_name="proj1"))
 
-        assert "http://proj1-toad-v9krt.localhost:18701/?token=tok" in text
+        assert "http://v9krt.proj1.localhost:18701/?token=tok" in text
 
     def test_render_task_details_none_shows_empty_message(self) -> None:
         widgets = import_widgets()
