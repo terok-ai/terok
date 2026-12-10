@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 from terok_util import config_file_paths, writable_config_path
 
+from ..util.net import PublicHost
 from ..util.yaml import YAMLError, dump as _yaml_dump, load as _yaml_load
 from .paths import config_root as _config_root_base
 
@@ -731,9 +732,21 @@ def get_shield_bypass_duration() -> str:
     return _load_validated().shield.bypass_duration
 
 
-def get_public_host() -> str:
-    """Return the advertised hostname from ``TEROK_PUBLIC_HOST``, or ``127.0.0.1``."""
-    return os.environ.get("TEROK_PUBLIC_HOST", "").strip() or "127.0.0.1"
+DEFAULT_PUBLIC_HOST = ".localhost"
+"""Each task at its own name under ``.localhost``, so a browser keeps one gate cookie per task."""
+
+
+def get_public_host() -> PublicHost:
+    """The host task web links advertise, from ``TEROK_PUBLIC_HOST``.
+
+    A leading dot makes the value a suffix each task's container name goes
+    in front of; see [`PublicHost`][terok.lib.util.net.PublicHost].
+    """
+    value = os.environ.get("TEROK_PUBLIC_HOST", "").strip() or DEFAULT_PUBLIC_HOST
+    try:
+        return PublicHost.parse(value)
+    except ValueError as exc:
+        raise SystemExit(f"TEROK_PUBLIC_HOST {exc}") from exc
 
 
 def get_gate_server_port() -> int | None:

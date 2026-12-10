@@ -12,6 +12,7 @@ import pytest
 from terok_sandbox import port_registry as reg
 
 from terok.lib.core import config as cfg, paths as _paths
+from terok.lib.util.net import PublicHost
 
 
 @pytest.fixture(autouse=True)
@@ -156,13 +157,28 @@ def test_experimental_flag_roundtrip() -> None:
 
 
 def test_get_public_host_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unset, each task is advertised at its own name under ``.localhost``."""
     monkeypatch.delenv("TEROK_PUBLIC_HOST", raising=False)
-    assert cfg.get_public_host() == "127.0.0.1"
+    assert cfg.get_public_host() == PublicHost("localhost", per_task=True)
 
 
 def test_get_public_host_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEROK_PUBLIC_HOST", "myserver.local")
-    assert cfg.get_public_host() == "myserver.local"
+    assert cfg.get_public_host() == PublicHost("myserver.local", per_task=False)
+
+
+def test_get_public_host_suffix_names_each_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEROK_PUBLIC_HOST", ".lan.example")
+    assert cfg.get_public_host().for_task("proj-toad-h0shm") == "proj-toad-h0shm.lan.example"
+
+
+@pytest.mark.parametrize("value", [".", ".127.0.0.1", ".[::1]"])
+def test_get_public_host_refuses_a_suffix_that_is_no_domain(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("TEROK_PUBLIC_HOST", value)
+    with pytest.raises(SystemExit, match="TEROK_PUBLIC_HOST"):
+        cfg.get_public_host()
 
 
 @pytest.mark.parametrize(

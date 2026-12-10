@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 
@@ -49,6 +50,49 @@ def is_loopback_host(host: str) -> bool:
         return ipaddress.ip_address(candidate).is_loopback
     except ValueError:
         return False
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class PublicHost:
+    """The host task web links advertise, as ``TEROK_PUBLIC_HOST`` spells it.
+
+    A name or address is advertised as given.  A value with a leading dot
+    is a suffix: each task is advertised at its own name, container name
+    in front, so a browser keeps one gate cookie per task rather than one
+    per host.  Browsers resolve any name under ``.localhost`` to loopback
+    by themselves; any other suffix needs a wildcard DNS record the
+    operator provides.
+    """
+
+    base: str
+    """The name or address itself: where the ports are published, what the cleartext policy judges."""
+    per_task: bool
+    """Whether each task is advertised at its own name under *base*."""
+
+    @classmethod
+    def parse(cls, value: str) -> PublicHost:
+        """*value* as spelt in ``TEROK_PUBLIC_HOST``; a suffix must be a domain name."""
+        value = value.strip()
+        if not value.startswith("."):
+            return cls(value, per_task=False)
+        suffix = value[1:]
+        if not suffix or _is_ip_literal(suffix):
+            raise ValueError(
+                f"{value!r}: a leading dot puts each task's name in front of a domain name"
+            )
+        return cls(suffix, per_task=True)
+
+    def for_task(self, cname: str) -> str:
+        """The host advertised for the task whose container is *cname*."""
+        return f"{cname}.{self.base}" if self.per_task else self.base
 
 
 def cleartext_allowed() -> bool:

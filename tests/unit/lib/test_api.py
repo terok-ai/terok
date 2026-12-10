@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from terok.lib.api import Config, get_config, get_container_state
+from terok.lib.util.net import PublicHost
 
 
 class TestGetConfig:
@@ -53,7 +54,8 @@ class TestGetConfig:
                 "terok.lib.api._config.global_config_path", return_value=Path("/cfg/g.yml")
             ) as global_config_path_mock,
             patch(
-                "terok.lib.api._config.get_public_host", return_value="1.2.3.4"
+                "terok.lib.api._config.get_public_host",
+                return_value=PublicHost("1.2.3.4", per_task=False),
             ) as get_public_host_mock,
             patch(
                 "terok.lib.api._config.get_shield_disable_firewall_no_protection",
@@ -77,7 +79,7 @@ class TestGetConfig:
         assert cfg.vault_dir == Path("/vault")
         assert cfg.user_projects_dir == Path("/proj")
         assert cfg.global_config_path == Path("/cfg/g.yml")
-        assert cfg.public_host == "1.2.3.4"
+        assert cfg.public_host == PublicHost("1.2.3.4", per_task=False)
         assert cfg.shield_disable_firewall_no_protection is True
         assert cfg.tui_default_tmux is True
         assert cfg.tui_external_editor is False

@@ -30,6 +30,7 @@ from textual.app import App
 from textual.pilot import Pilot
 from textual.screen import ModalScreen
 
+from terok.lib.util.net import PublicHost
 from terok.tui import askpass_protocol as proto
 from terok.tui.askpass_service import (
     AskpassModal,
@@ -140,7 +141,7 @@ class TestSocketPath:
             vault_dir=tmp_path,
             user_projects_dir=tmp_path,
             global_config_path=tmp_path / "config.yml",
-            public_host="127.0.0.1",
+            public_host=PublicHost("127.0.0.1", per_task=False),
             shield_disable_firewall_no_protection=False,
             tui_default_tmux=False,
             tui_external_editor=True,

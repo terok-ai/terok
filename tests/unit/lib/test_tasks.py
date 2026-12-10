@@ -612,7 +612,7 @@ class TestTask:
             assert meta["debug"] is False
 
     def test_task_run_toad_passes_public_url(self, mock_runtime) -> None:
-        """task_run_toad must pass --public-url with the host port to toad serve."""
+        """task_run_toad passes toad the task's own name under ``.localhost`` and the host port."""
         project_name = "proj_toad_url"
         with project_env(
             f"project:\n  id: {project_name}\n  security_class: online\n",
@@ -640,7 +640,7 @@ class TestTask:
             # The in-container supervisor (``terok-toad-entry``) now owns
             # the port wiring; terok only passes --public-url through.
             assert bash_cmd.startswith("terok-toad-entry")
-            assert "--public-url http://127.0.0.1:7861" in bash_cmd
+            assert f"--public-url http://{project_name}-toad-{tid}.localhost:7861" in bash_cmd
 
             # Host publishes port 8080 (Caddy); toad listens on loopback
             # 8081 inside the container and is not published.
