@@ -530,6 +530,38 @@ def test_override_takes_a_datetime_as_its_day() -> None:
         assert load_project(_NAME).shield_override[0].expires == _FUTURE
 
 
+def test_egress_set_users_counts_a_project_that_the_schema_refuses() -> None:
+    """A file that fails to load over another key still names its sets: the edit widens it too.
+
+    Such a project loads again when its file is mended, with the set as it
+    is then, so a note on who else uses the set must not leave it out.
+    """
+    refused = "shield:\n  sets: [corp]\n  on_task_restart: [not, a, word]\n"
+    with project_env(_HEAD + "shield:\n  sets: [corp]\n", project_name=_NAME) as env:
+        write_project(env.config_root, "refused", refused)
+        with pytest.raises(SystemExit, match="on_task_restart"):
+            load_project("refused")
+        users = egress_set_users()
+    assert users["corp"] == (_NAME, "refused")
+
+
+@pytest.mark.parametrize(
+    "shield",
+    [
+        pytest.param("shield:\n  sets: corp\n", id="a-scalar"),
+        pytest.param("shield:\n  sets: {corp: true}\n", id="a-mapping"),
+        pytest.param("shield: [corp]\n", id="no-section"),
+        pytest.param("shield:\n  sets: [[corp], 7]\n", id="no-names"),
+    ],
+)
+def test_egress_set_users_reads_no_set_where_the_file_gives_no_list_of_names(shield: str) -> None:
+    """Only a list of names is a list of sets: any other shape names none, and stops nobody."""
+    with project_env(_HEAD + "shield:\n  sets: [python]\n", project_name=_NAME) as env:
+        write_project(env.config_root, "odd", shield)
+        users = egress_set_users()
+    assert users == {"python": (_NAME,)}
+
+
 def test_egress_set_users_skips_a_project_whose_file_does_not_parse() -> None:
     """A project.yml that is no YAML at all names no set — and stops nobody else's count."""
     with project_env(_HEAD + "shield:\n  sets: [python]\n", project_name=_NAME) as env:

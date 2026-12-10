@@ -934,21 +934,31 @@ def add_project_shield_override(
 def egress_set_users() -> dict[str, tuple[str, ...]]:
     """Which projects name each egress set in ``shield.sets``, by set name.
 
-    Reads every project's ``project.yml`` as written, so a project that
-    fails to load because a user set it names went missing still counts as
-    using it; a file that does not parse at all is skipped.  Only explicit
-    mentions count — ``recommended`` never covers a user set — so for a
-    user set this is exactly the projects an edit to it widens.
+    Reads every project's ``project.yml`` as written, with no schema in
+    between, so a project that fails to load still counts as using the
+    sets it names: one whose user set went missing, and one whose file the
+    schema refuses over another key.  A file that does not parse at all
+    is skipped.  Only explicit mentions count — ``recommended`` never
+    covers a user set — so for a user set this is exactly the projects an
+    edit to it widens.
     """
     users: dict[str, list[str]] = {}
     for project_name, cfg_path in sorted(_discover_project_paths().items()):
-        try:
-            names = _parse_project_yaml(cfg_path).shield.sets or ()
-        except SystemExit:
-            continue
-        for name in dict.fromkeys(names):
+        for name in dict.fromkeys(_sets_as_written(cfg_path)):
             users.setdefault(name, []).append(project_name)
     return {name: tuple(projects) for name, projects in users.items()}
+
+
+def _sets_as_written(cfg_path: Path) -> list[str]:
+    """The set names in ``shield.sets`` of the file at *cfg_path*, as written.
+
+    No name when the file cannot be read or parsed, or holds no such list.
+    """
+    try:
+        names = _yaml_load(cfg_path.read_text(encoding="utf-8"))["shield"]["sets"]
+    except Exception:  # noqa: BLE001 - YAML parsers can raise anything; such a file names no set
+        return []
+    return [name for name in names if isinstance(name, str)] if isinstance(names, list) else []
 
 
 def _shield_list(shield: dict[str, Any], key: str, cfg_path: Path) -> list[Any] | None:
