@@ -761,6 +761,70 @@ def test_a_built_in_set_naming_the_target_is_enabled() -> None:
     assert result.set_name == "python" and result.live
 
 
+def test_a_built_in_set_promotion_names_the_limit_of_a_built_in_set() -> None:
+    """Every task gets the host at a public address, and the result says that this is all."""
+    with _task([_entry("pypi.org")]):
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert (
+        f"Every task of {_NAME} gets it from its next start or policy reload, at a public "
+        "address: a built-in set opens public addresses only."
+    ) in result.notes
+
+
+@pytest.mark.parametrize("target", ["pypi.org", None], ids=["one-target", "what-it-covers"])
+def test_a_built_in_set_promises_no_grant_of_a_target_in_a_private_range(
+    target: str | None,
+) -> None:
+    """A built-in set opens no private address, so no start or reload brings the grant in.
+
+    The result says so, and names the promotion that opens the host there.
+    """
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal("pypi.org", address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, target, REMEDY_SET, set_name="python")
+    (warning,) = result.warnings
+    assert f"pypi.org resolves to {PRIVATE_LAN_IP}" in warning
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+    assert "promote it to the project" in warning
+    assert "picks it up" not in result.message
+
+
+def test_a_built_in_set_promises_no_grant_where_the_allow_only_lifted_a_deny() -> None:
+    """Shield lifts the task's own deny of a private target and grants nothing.
+
+    Under a project allow the grant then comes at the next start.  Under a
+    built-in set it never comes, and the result does not promise it.
+    """
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert f"Lifted task {_NAME}/{_TASK}'s own deny of pypi.org now." in result.notes
+    (warning,) = result.warnings
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+    assert "picks the grant up" not in result.message
+
+
+def test_a_built_in_set_brings_the_grant_that_failed_live_for_another_reason() -> None:
+    """Only a private range is out of reach of a built-in set: another failure waits for a start."""
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = RuntimeError("nft is unavailable")
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    (warning,) = result.warnings
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "private address" not in warning
+
+
+def test_your_own_set_brings_the_grant_of_a_private_target_at_a_start_or_a_reload() -> None:
+    """A set that the operator wrote reaches a private address, as the project's allow does."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_SET, set_name=_USER_SET)
+    (warning,) = result.warnings
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "built-in" not in result.message
+
+
 def test_a_built_in_set_that_does_not_name_the_target_is_refused() -> None:
     """Built-in sets are read-only: enabling one would grant everything but the target."""
     with _task([_entry(_HOST)]) as task:

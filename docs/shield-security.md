@@ -745,7 +745,10 @@ target held by the task's own runtime deny has that
 deny lifted too — live, or for the task's next start — since no project grant
 reaches past it.  For a target in a private range the lift is all the
 [live allow](#live-allows-stop-at-the-security-tier) does: the grant is the
-project's, and the task takes it at its next start or policy reload.  Every
+project's, and the task takes it at its next start or policy reload.  A
+built-in set is the exception: it opens public addresses only, so a promotion
+to one opens no private address at any start, and the result says so and
+points at the project.  Every
 result says what took effect now and what waits for a
 next start or a policy reload.  A `--to task` promotion of a target in a
 private range lifts the task's own deny of it and grants nothing.  With no

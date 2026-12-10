@@ -19,7 +19,8 @@ exactly those remedies as destinations:
 - **project** — add it to the project's ``shield.allow``, for every task from
   its next start or policy reload;
 - **set** — enable a built-in egress set that names it, or add it to one of
-  the operator's own sets (created when new) and enable that;
+  the operator's own sets (created when new) and enable that; a built-in set
+  opens public addresses only, and the result says so;
 - **override** — a break-glass ``shield.override`` above the security tier,
   with a reason and an expiry, both required.
 
@@ -704,7 +705,8 @@ def _promote_to_set(
             notes += _other_users(name, task.project.name, target)
     enabled = _write(enable_project_shield_set, task.project.name, name)
     edits.append(enabled)
-    applied = _apply_to_task(task, candidate)
+    own = not _is_built_in(name)
+    applied = _apply_to_task(task, candidate, private=own)
     return PromotionResult(
         target,
         REMEDY_SET,
@@ -712,7 +714,8 @@ def _promote_to_set(
         notes=(
             *notes,
             enabled.message,
-            f"Every task of {task.project.name} gets it from its next start or policy reload.",
+            f"Every task of {task.project.name} gets it from its next start or policy reload"
+            + ("." if own else f", at a public address: {_PUBLIC_ONLY}."),
             *applied.notes,
         ),
         warnings=applied.warnings,
@@ -746,7 +749,9 @@ def _enable_covering_set(task: _TaskContext, review: EgressReview, name: str) ->
             "would only widen the project — edit its shield.sets if that is what you want"
         )
     enabled = _write(enable_project_shield_set, task.project.name, name)
-    applied = [_apply_to_task(task, candidate) for candidate in covered]
+    applied = [
+        _apply_to_task(task, candidate, private=not _is_built_in(name)) for candidate in covered
+    ]
     return PromotionResult(
         None,
         REMEDY_SET,
@@ -819,7 +824,9 @@ class _Applied:
     live: bool = False
 
 
-def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
+def _apply_to_task(
+    task: _TaskContext, candidate: EgressCandidate, *, private: bool = True
+) -> _Applied:
     """Bring a project-wide grant to the task it was promoted from, where that helps or is needed.
 
     A running task takes it live, so the operator sees the effect at once
@@ -835,6 +842,12 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     adds the addresses, then reloads dnsmasq.  That result says the deny may
     still stand, not that it does.  A private-range refusal is the one
     failure that says no deny of the target is left to lift.
+
+    *private* says whether the grant reaches a private address.  The
+    project's own entries do, and so does a set that the operator wrote.  A
+    built-in set does not: for a target that shield finds in a private range,
+    the result promises no grant at any start and names the promotion that
+    gives one.
     """
     target = candidate.target
     lift = candidate.tier == TIER_OPERATOR_DENY
@@ -858,15 +871,23 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             )
         )
     except RuntimeError as exc:
-        waits = (
-            f"its own runtime deny of {target} may still stand, and while it does, {lifts_it}"
-            if lift and not isinstance(exc, PrivateRangeRefusal)
-            else "it picks it up at its next start or policy reload"
-        )
+        if isinstance(exc, PrivateRangeRefusal) and not private:
+            waits = _no_private_reach(target)
+        elif lift and not isinstance(exc, PrivateRangeRefusal):
+            waits = (
+                f"its own runtime deny of {target} may still stand, and while it does, {lifts_it}"
+            )
+        else:
+            waits = "it picks it up at its next start or policy reload"
         return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
     if not granted.live:
         return _Applied(
             notes=(f"Lifted task {task.label}'s own deny of {target} from its next start.",)
+        )
+    if granted.lifted and not private:
+        return _Applied(
+            notes=(f"Lifted task {task.label}'s own deny of {target} now.",),
+            warnings=(f"The grant does not reach task {task.label}: {_no_private_reach(target)}.",),
         )
     if granted.lifted:
         return _Applied(
@@ -891,6 +912,18 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             "it stays in that task's runtime overlay.",
         ),
         live=True,
+    )
+
+
+_PUBLIC_ONLY = "a built-in set opens public addresses only"
+"""The limit of a built-in set: terok files it under t30, below the private-range reject."""
+
+
+def _no_private_reach(target: str) -> str:
+    """Why a built-in set leaves *target* closed at a private address, and what opens it there."""
+    return (
+        f"{_PUBLIC_ONLY}, so no start or policy reload opens {target} at a private address — "
+        "promote it to the project to reach it there"
     )
 
 
