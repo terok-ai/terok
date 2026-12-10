@@ -566,7 +566,7 @@ def _print_reach_footer(
         port = meta.get("web_port")
         token = meta.get("web_token")
         if isinstance(port, int) and isinstance(token, str):
-            url = _toad_browser_url(get_public_host(), port, token)
+            url = _toad_browser_url(get_public_host().for_task(project.name, task_id), port, token)
             print(f"Toad: {_hyperlink(_blue(url, color_enabled), url, enabled=color_enabled)}")
 
 
@@ -606,7 +606,7 @@ def _recreate_in_place(
     # credentials; both happen here first, so a refusal cannot leave the
     # task with its container already gone.
     if mode == "toad":
-        require_cleartext_opt_in(get_public_host(), what="The task web link, token included,")
+        require_cleartext_opt_in(get_public_host().base, what="The task web link, token included,")
     if not get_vault_bypass():
         confirm_leaked_credentials(project)
 

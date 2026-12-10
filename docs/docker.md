@@ -93,6 +93,28 @@ Behind nginx with TLS:
 -e TEROK_PUBLIC_HOST=terok.example.com
 ```
 
+### One name per toad task
+
+On loopback each toad task is advertised at its own name, such as
+`v9krt.myproject.localhost`. Browsers resolve any name under
+`.localhost` to loopback by themselves, and a browser keeps its gate
+cookie per host, so the tasks' cookies stay apart. With a plain
+`TEROK_PUBLIC_HOST` every task is advertised at the same host, and the
+tasks share one cookie slot: opening a second task's link signs the
+first one out until its link is opened again. A wildcard DNS record
+pointing at the server, such as `*.lanbox.lan`, restores the per-task
+names:
+
+```bash
+-e TEROK_PUBLIC_HOST=.lanbox.lan
+```
+
+Behind a reverse proxy the proxy would have to route each name to its
+task's port, so that setup keeps one host. The address form of a link,
+`http://127.0.0.1:<port>/?token=…`, keeps working for clients that do
+not resolve `.localhost` names, such as `curl` on a system without
+systemd-resolved.
+
 ## Git gate access from host
 
 The gate no longer runs as a standalone host server: it is served per
@@ -131,7 +153,7 @@ bind-mount ownership) and then drops to `podman` internally.
 | Variable | Purpose |
 |----------|---------|
 | `TEROK_PUBLIC_URL` | Browser-facing URL for the web TUI (passed to `terok-web --public-url` by the entrypoint) |
-| `TEROK_PUBLIC_HOST` | Hostname/IP advertised in toad URLs (default `127.0.0.1`); a non-loopback value also publishes the toad ports on all interfaces |
+| `TEROK_PUBLIC_HOST` | Host advertised in toad links. The default `.localhost` gives each task its own name, `<task>.<project>.localhost`. A plain name or address is advertised as is; a leading dot puts each task's id and project in front of it, which beyond loopback needs a wildcard DNS record. A non-loopback value also publishes the toad ports on all interfaces |
 | `TEROK_ALLOW_CLEARTEXT` | Allow plain HTTP beyond loopback for `terok-web` and toad links (the entrypoint sets `1`; a trusted LAN only, otherwise use a TLS reverse proxy) |
 
 ## Known limitations

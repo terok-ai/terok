@@ -261,6 +261,28 @@ class TestRenderHelpers:
     def test_render_task_details_omits_debug_line_by_default(self) -> None:
         assert_rendered_needles(render_task_details_text(), [], ["Debug:"])
 
+    def test_render_task_details_links_a_toad_task_at_its_own_name(self) -> None:
+        """The detail link names the task as the launcher does, so the gate cookie is the task's own."""
+        from terok.lib.util.net import PublicHost
+
+        widgets = import_widgets()
+        task = make_task(
+            widgets,
+            task_id="v9krt",
+            mode="toad",
+            project_name="proj1",
+            web_port=18701,
+            web_token="tok",
+        )
+        config = mock.Mock(public_host=PublicHost("localhost", per_task=True))
+        with mock.patch.dict(
+            widgets.render_task_details.__globals__,
+            {"get_config": mock.Mock(return_value=config)},
+        ):
+            text = str(widgets.render_task_details(task, project_name="proj1"))
+
+        assert "http://v9krt.proj1.localhost:18701/?token=tok" in text
+
     def test_render_task_details_none_shows_empty_message(self) -> None:
         widgets = import_widgets()
 

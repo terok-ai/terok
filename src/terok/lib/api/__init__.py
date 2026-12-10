@@ -266,6 +266,7 @@ if TYPE_CHECKING:
         stage_line as stage_line,
         yellow as yellow,
     )
+    from terok.lib.util.net import PublicHost
 
 #: Public name -> defining sub-module (PEP 562 lazy resolution).
 _LAZY: dict[str, str] = {
@@ -493,7 +494,7 @@ class Config:
     user_projects_dir: Path
     global_config_path: Path
     # Settings
-    public_host: str
+    public_host: PublicHost
     shield_disable_firewall_no_protection: bool
     tui_default_tmux: bool
     tui_external_editor: bool

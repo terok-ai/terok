@@ -117,8 +117,9 @@ def task_run_toad(
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
 
-    pub_host = get_public_host()
-    require_cleartext_opt_in(pub_host, what="The task web link, token included,")
+    public = get_public_host()
+    require_cleartext_opt_in(public.base, what="The task web link, token included,")
+    host = public.for_task(project.name, task_id)
 
     # New container — allocate a fresh port.
     port = assign_web_port(project.name, task_id)
@@ -149,17 +150,18 @@ def task_run_toad(
     if unrestricted:
         _apply_unrestricted_env(env)
 
-    # Publish on the loopback address the link names, so the URL we print
+    # Publish on the loopback address behind the link, so the URL we print
     # reaches the container (``::1`` stays ``[::1]``, ``127.0.0.2`` stays
-    # itself).  LAN exposure goes to ``0.0.0.0``.  The address is recorded
-    # with the task: ``podman start`` replays it, so a restart has to
-    # apply the same cleartext policy to it.
-    if not is_loopback_host(pub_host):
+    # itself, a name under ``.localhost`` resolves to ``127.0.0.1``).  LAN
+    # exposure goes to ``0.0.0.0``.  The address is recorded with the task:
+    # ``podman start`` replays it, so a restart has to apply the same
+    # cleartext policy to it.
+    if not is_loopback_host(public.base):
         bind_addr = "0.0.0.0"  # nosec B104
-    elif pub_host.strip().lower() == "localhost":
+    elif public.base.lower() == "localhost":
         bind_addr = _LOCALHOST
     else:
-        bind_addr = url_host(pub_host.strip("[]"))
+        bind_addr = url_host(public.base.strip("[]"))
 
     meta["mode"] = "toad"
     meta["unrestricted"] = unrestricted
@@ -172,7 +174,7 @@ def task_run_toad(
     # in-container choreography: it starts Caddy on ``_TOAD_PUBLIC_PORT``,
     # launches toad on loopback ``_TOAD_INTERNAL_PORT``, waits for both to
     # bind, and emits the ``TEROK_READY`` readiness marker.
-    toad_cmd = f"terok-toad-entry --public-url http://{url_host(pub_host)}:{port} /workspace"
+    toad_cmd = f"terok-toad-entry --public-url http://{url_host(host)}:{port} /workspace"
     run_hook(
         "pre_start",
         project.hook_pre_start,
@@ -241,7 +243,7 @@ def task_run_toad(
     write_task_state(meta_path, meta)
 
     color_enabled = _supports_color()
-    url = _toad_browser_url(pub_host, port, token)
+    url = _toad_browser_url(host, port, token)
     print(
         f"\n>> Toad is serving."
         f"\n- Name: {_green(cname, color_enabled)}"
