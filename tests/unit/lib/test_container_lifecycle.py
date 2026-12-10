@@ -479,6 +479,40 @@ def test_task_restart_refuses_before_stopping_a_toad_published_beyond_loopback(
         sandbox.return_value.rm.assert_not_called()
 
 
+@pytest.mark.parametrize("opt_in", [False, True], ids=["refused", "opted-in"])
+def test_task_restart_judges_an_unrecorded_toad_publication_before_stopping(
+    monkeypatch: pytest.MonkeyPatch, opt_in: bool
+) -> None:
+    """A record without ``web_bind`` resumes only under the opt-in; a refusal touches nothing."""
+    monkeypatch.delenv("TEROK_ALLOW_CLEARTEXT", raising=False)
+    if opt_in:
+        monkeypatch.setenv("TEROK_ALLOW_CLEARTEXT", "1")
+    project_name = "proj_restart_toad_unrecorded"
+    restart = "terok.lib.orchestration.task_runners.restart"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name, mode="toad")
+        update_task_meta(ctx, project_name, task_id, web_port=8080, web_token="tok")
+
+        runtime_mock = _mock_runtime(_mock_container(state="running"))
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
+            patch(f"{restart}._validate_restart_preconditions"),
+            patch(f"{restart}._refresh_before_resume"),
+            patch(f"{restart}._stop_running_container") as stop,
+            patch(f"{restart}._resume_failure_reason", return_value=None) as resume,
+            patch(f"{restart}._sandbox") as sandbox,
+        ):
+            if opt_in:
+                capture_stdout(task_restart, project_name, task_id)
+            else:
+                with pytest.raises(SystemExit, match="--recreate"):
+                    task_restart(project_name, task_id)
+
+        assert (stop.called, resume.called) == (opt_in, opt_in)
+        sandbox.return_value.rm.assert_not_called()
+
+
 def test_task_restart_recreate_checks_the_public_host_before_removing_a_toad_container(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
