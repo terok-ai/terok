@@ -660,8 +660,9 @@ class TestTask:
             with_config_file=True,
             clear_env=True,
         ):
-            # Re-apply after clear_env
+            # Re-apply after clear_env; a LAN host is a declared-trusted network here.
             monkeypatch.setenv("TEROK_PUBLIC_HOST", "myserver")
+            monkeypatch.setenv("TEROK_ALLOW_CLEARTEXT", "1")
             tid = task_new(project_name)
             mock_runtime.container.return_value.state = None
             mock_runtime.container.return_value.running = True
@@ -1125,7 +1126,7 @@ class TestEnsureToadRunning:
         """Preload task metadata as if a toad launch had already succeeded."""
         project = load_project(project_name)
         meta, dossier_handle = load_task_meta(project.name, task_id, "toad")
-        meta.update({"mode": "toad", "web_port": port, "web_token": token})
+        meta.update({"mode": "toad", "web_port": port, "web_token": token, "web_bind": "127.0.0.1"})
         write_task_meta(dossier_handle, meta)
         (project.tasks_root / str(task_id) / "agent-config").mkdir(parents=True, exist_ok=True)
 

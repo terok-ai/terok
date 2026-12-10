@@ -29,7 +29,7 @@ from terok.lib.integrations.sandbox import (
 )
 
 from ...core import runtime as _rt
-from ...core.config import get_public_host, is_experimental, make_sandbox_config
+from ...core.config import get_public_host, get_vault_bypass, is_experimental, make_sandbox_config
 from ...core.images import project_cli_image
 from ...core.projects import load_project
 from ...core.setup import validate_host_setup
@@ -41,6 +41,8 @@ from ...util.ansi import (
     yellow as _yellow,
 )
 from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
+from ...util.net import ALLOW_CLEARTEXT_ENV, cleartext_allowed, require_cleartext_opt_in
+from ..environment import confirm_leaked_credentials
 from ..hooks import run_hook
 from ..ports import assign_web_port, release_web_port
 from ..tasks import container_name, load_task_meta
@@ -163,8 +165,11 @@ def _make_running(
         print(f"Restarting task {project_name}/{task_id} ({mode})...")
 
     # Either rung is refused here, before anything is disturbed: a resume
-    # must be able to keep its desktop grant, a replacement needs its image.
+    # must be able to keep its desktop grant and republish only where the
+    # cleartext policy allows, a replacement needs its image.
     if reason is None:
+        if mode == "toad":
+            _require_retained_publication_allowed(task_id, meta)
         _preflight_retained_desktop(project, cname)
     elif mode != "run":
         _preflight_replacement_image(project, runtime)
@@ -213,6 +218,27 @@ def _resume_failure_reason(
             _preflight_replacement_image(project, runtime)
         return str(exc) or "podman start failed"
     return None
+
+
+def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
+    """Apply the cleartext policy to the address a resumed toad container republishes.
+
+    ``podman start`` replays the publication the container was created
+    with; the task's ``web_bind`` records it.  A record from before the
+    address was recorded cannot be shown to stay on loopback, so it is
+    resumed only under the opt-in; a recreation publishes where the public
+    host points now.
+    """
+    bind = meta.get("web_bind")
+    if bind:
+        require_cleartext_opt_in(str(bind), what="The task web link, token included,")
+    elif not cleartext_allowed():
+        raise SystemExit(
+            f"Task {task_id}'s toad container predates the recorded publication address, so "
+            "it cannot be shown to stay on loopback.  Recreate it with --recreate to publish "
+            f"where TEROK_PUBLIC_HOST points now, or set {ALLOW_CLEARTEXT_ENV}=1 to resume it "
+            "as published."
+        )
 
 
 def _inspect_container(container: Container) -> ContainerInspection | None:
@@ -576,6 +602,13 @@ def _recreate_in_place(
             f"its original prompt.  Create a new task with:\n"
             f'  terok task run {project.name} "<prompt>" --mode headless'
         )
+    # The relaunch applies the cleartext policy and asks about leaked
+    # credentials; both happen here first, so a refusal cannot leave the
+    # task with its container already gone.
+    if mode == "toad":
+        require_cleartext_opt_in(get_public_host(), what="The task web link, token included,")
+    if not get_vault_bypass():
+        confirm_leaked_credentials(project)
 
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))

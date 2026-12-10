@@ -35,7 +35,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
     mock_runtime.container.return_value.mounts = [
         (str(project.tasks_root / "1" / WORKSPACE_DANGEROUS_DIRNAME), str(WORKSPACE_ROOT))
     ]
-    meta = {"mode": "cli", "unrestricted": False, "debug": True}
+    meta = {"mode": "cli", "unrestricted": False, "debug": True, "web_bind": "127.0.0.1"}
     with (
         patch.object(restart, "load_project", return_value=project),
         patch.object(restart, "validate_host_setup"),
@@ -43,6 +43,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "_validate_restart_preconditions") as preconditions,
         patch.object(restart, "require_image_input_protocol", create=True) as image_protocol,
         patch.object(restart, "_print_reach_footer"),
+        patch.object(restart, "confirm_leaked_credentials"),
         patch.object(restart, "run_hook"),
         patch.object(restart, "_sandbox") as sandbox,
         patch.object(restart, "task_run_cli") as cli,
