@@ -880,14 +880,15 @@ def _apply_to_task(
         else:
             waits = "it picks it up at its next start or policy reload"
         return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
+    if granted.lifted and not private:
+        when = "now" if granted.live else "from its next start"
+        return _Applied(
+            notes=(f"Lifted task {task.label}'s own deny of {target} {when}.",),
+            warnings=(f"The grant does not reach task {task.label}: {_no_private_reach(target)}.",),
+        )
     if not granted.live:
         return _Applied(
             notes=(f"Lifted task {task.label}'s own deny of {target} from its next start.",)
-        )
-    if granted.lifted and not private:
-        return _Applied(
-            notes=(f"Lifted task {task.label}'s own deny of {target} now.",),
-            warnings=(f"The grant does not reach task {task.label}: {_no_private_reach(target)}.",),
         )
     if granted.lifted:
         return _Applied(

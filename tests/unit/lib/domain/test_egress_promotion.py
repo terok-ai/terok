@@ -805,6 +805,20 @@ def test_a_built_in_set_promises_no_grant_where_the_allow_only_lifted_a_deny() -
     assert "picks the grant up" not in result.message
 
 
+def test_a_built_in_set_promises_no_grant_where_a_stopped_task_only_had_a_deny_lifted() -> None:
+    """The lift waits for the next start, and the warning that the grant never comes stays."""
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=False, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert (
+        f"Lifted task {_NAME}/{_TASK}'s own deny of pypi.org from its next start." in result.notes
+    )
+    (warning,) = result.warnings
+    assert f"The grant does not reach task {_NAME}/{_TASK}" in warning
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+
+
 def test_a_built_in_set_brings_the_grant_that_failed_live_for_another_reason() -> None:
     """Only a private range is out of reach of a built-in set: another failure waits for a start."""
     with _task([_entry("pypi.org")]) as task:
