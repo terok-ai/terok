@@ -58,6 +58,9 @@ _PROC = Path("/proc")
 #: User services opt into this slice when they hold the shared vault open.
 _VAULT_SLICE = "terok-vault.slice"
 
+#: SQLite files whose open descriptors or locks prevent rotating this vault.
+_DB_FILE_SUFFIXES = ("", "-wal", "-shm")
+
 #: argv fingerprints of sandbox's own supervisor family — the module
 #: invocation (``python -P -m terok_sandbox supervise-child …``) and the
 #: installed wrapper script.  Only pids matching one of these are ever
@@ -182,25 +185,35 @@ def restart_tasks_after_rekey(
 def find_db_holders(cfg: SandboxConfig | None = None) -> tuple[DbHolder, ...]:
     """Scan ``/proc`` for processes holding the credentials DB open.
 
-    Matches any open fd under the DB path prefix, so the ``-wal`` /
-    ``-shm`` sidecars count too — SQLite's journal-mode switch is
-    refused while any of them is held.  Only same-uid processes are
-    visible in a rootless install, which is exactly the set we could
-    ever remediate.  The scanning process itself is excluded: terok
+    Matches the exact DB and its ``-wal`` / ``-shm`` sidecars, by open
+    descriptor or kernel lock identity. SQLite's WAL connections retain
+    locks even when process hardening hides their descriptors. Only
+    same-uid processes are considered, the set we could ever remediate.
+    The scanning process itself is excluded: terok
     closes its own connections around each vault operation, and
     offering the operator a self-kill would be absurd.
 
-    Managed host services also count by their vault slice: process hardening
-    hides their file descriptors, but their cgroup membership remains readable.
+    Vault-slice membership alone is a conservative fallback only when both
+    descriptor and kernel-lock inspection are unavailable. A readable empty
+    or unrelated descriptor set never vetoes rekey on the slice's behalf.
     """
-    db_prefix = str(_db_path(cfg))
+    db_path = str(_db_path(cfg))
+    db_files = {db_path + suffix for suffix in _DB_FILE_SUFFIXES}
+    lock_holders = _db_lock_holders(db_files)
     holders = []
     for proc_dir in _PROC.glob("[0-9]*"):
         pid = int(proc_dir.name)
-        if pid == os.getpid():
+        if pid == os.getpid() or not _same_user(proc_dir):
             continue
         host_service = _in_vault_slice(proc_dir)
-        if host_service or _holds_path_prefix(proc_dir, db_prefix):
+        if lock_holders is not None and pid in lock_holders:
+            holds_db = True
+        else:
+            fd_holder = _holds_db_files(proc_dir, db_files)
+            holds_db = fd_holder is True or (
+                host_service and fd_holder is None and lock_holders is None
+            )
+        if holds_db:
             holders.append(_describe_holder(pid, host_service=host_service))
     return tuple(holders)
 
@@ -283,28 +296,78 @@ def _db_path(cfg: SandboxConfig | None) -> Path:
     return (cfg if cfg is not None else make_sandbox_config()).db_path
 
 
-def _holds_path_prefix(proc_dir: Path, prefix: str) -> bool:
-    """Return ``True`` when any fd of *proc_dir*'s process targets a path under *prefix*."""
+def _db_lock_holders(db_files: set[str]) -> set[int] | None:
+    """Find exact DB/sidecar lock owners, or ``None`` when evidence is unavailable."""
+    identities = set()
+    try:
+        for path in db_files:
+            try:
+                info = Path(path).stat()
+            except FileNotFoundError:
+                continue  # SQLite creates its sidecars only while they are needed.
+            identities.add((os.major(info.st_dev), os.minor(info.st_dev), info.st_ino))
+        if not identities:
+            return None
+        rows = (_PROC / "locks").read_text().splitlines()
+        owners = set()
+        for row in rows:
+            fields = row.split()
+            if fields[1] == "->":
+                continue  # Blocked lock requests are not held locks.
+            major, minor, inode = fields[5].split(":")
+            if (int(major, 16), int(minor, 16), int(inode)) not in identities:
+                continue
+            pid = int(fields[4])
+            if pid < 0:
+                return None  # OFD locks do not expose an owning PID.
+            owners.add(pid)
+        return owners
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _holds_db_files(proc_dir: Path, db_files: set[str]) -> bool | None:
+    """Match exact DB paths; distinguish unrelated FDs from inaccessible ones."""
     try:
         fds = list((proc_dir / "fd").iterdir())
-    except OSError:  # process vanished, or not ours to inspect
+    except FileNotFoundError:
         return False
+    except OSError:
+        return None
+    inspected = True
     for fd in fds:
-        with contextlib.suppress(OSError):
-            if os.readlink(fd).startswith(prefix):
+        try:
+            if os.readlink(fd).removesuffix(" (deleted)") in db_files:
                 return True
+        except FileNotFoundError:
+            continue  # The process closed this descriptor while we scanned.
+        except OSError:
+            inspected = False
+    return False if inspected else None
+
+
+def _same_user(proc_dir: Path) -> bool:
+    """Read the real UID; hardening can change procfs ownership without changing it."""
+    try:
+        for line in (proc_dir / "status").read_text(errors="replace").splitlines():
+            fields = line.split()
+            if fields and fields[0] == "Uid:":
+                return len(fields) > 1 and fields[1] == str(os.getuid())
+    except OSError:
+        pass
     return False
 
 
 def _in_vault_slice(proc_dir: Path) -> bool:
-    """Recognize same-user vault consumers even when hardening hides their FDs."""
+    """Recognize a verified same-user process's managed vault slice."""
     try:
-        if proc_dir.stat().st_uid != os.getuid():
-            return False
-        groups = (proc_dir / "cgroup").read_text().splitlines()
+        groups = (proc_dir / "cgroup").read_text(errors="replace").splitlines()
     except OSError:
         return False
-    return any(_VAULT_SLICE in group.rsplit(":", 1)[-1].split("/") for group in groups)
+    return any(
+        len(fields := group.split(":", 2)) == 3 and _VAULT_SLICE in fields[2].split("/")
+        for group in groups
+    )
 
 
 def _describe_holder(pid: int, *, host_service: bool = False) -> DbHolder:

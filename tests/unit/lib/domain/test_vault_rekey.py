@@ -53,6 +53,7 @@ def fake_proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty fake ``/proc`` the scan walks instead of the real one."""
     proc = tmp_path / "proc"
     proc.mkdir()
+    (proc / "locks").write_text("")
     monkeypatch.setattr(vault_rekey, "_PROC", proc)
     return proc
 
@@ -64,15 +65,26 @@ def _add_process(
     cmdline: bytes,
     holds: Path | None = None,
     cgroup: str | None = None,
+    uid: int | None = None,
 ) -> None:
     """Materialise one fake process, optionally holding *holds* open."""
     pid_dir = proc / str(pid)
     (pid_dir / "fd").mkdir(parents=True)
     (pid_dir / "cmdline").write_bytes(cmdline)
+    real_uid = os.getuid() if uid is None else uid
+    (pid_dir / "status").write_text(f"Uid:\t{real_uid}\t{real_uid}\t{real_uid}\t{real_uid}\n")
     if cgroup is not None:
         (pid_dir / "cgroup").write_text(cgroup)
     if holds is not None:
         (pid_dir / "fd" / "4").symlink_to(holds)
+
+
+def _add_lock(proc: Path, pid: int, path: Path, *, waiting: bool = False) -> None:
+    """Record the kernel-style identity of one locked database or sidecar."""
+    info = path.stat()
+    identity = f"{os.major(info.st_dev):x}:{os.minor(info.st_dev):x}:{info.st_ino}"
+    with (proc / "locks").open("a") as output:
+        output.write(f"1: {'-> ' if waiting else ''}POSIX ADVISORY READ {pid} {identity} 128 128\n")
 
 
 class TestFindDbHolders:
@@ -113,13 +125,14 @@ class TestFindDbHolders:
         assert holder.summary == str(holder)
         assert "sqlitebrowser" in holder.summary
 
-    def test_wal_sidecar_counts_as_holding(
-        self, fake_proc: Path, fake_vault: SimpleNamespace
+    @pytest.mark.parametrize("suffix", ["-wal", "-shm"])
+    def test_sqlite_sidecar_counts_as_holding(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, suffix: str
     ) -> None:
-        """SQLite refuses the journal-mode switch over a held ``-wal`` too."""
-        wal = fake_vault.db_path.with_name(fake_vault.db_path.name + "-wal")
-        wal.touch()
-        _add_process(fake_proc, 77, cmdline=_SUPERVISOR_ARGV, holds=wal)
+        """SQLite refuses the journal-mode switch over a held sidecar too."""
+        sidecar = fake_vault.db_path.with_name(fake_vault.db_path.name + suffix)
+        sidecar.touch()
+        _add_process(fake_proc, 77, cmdline=_SUPERVISOR_ARGV, holds=sidecar)
 
         assert [h.pid for h in find_db_holders(fake_vault)] == [77]
 
@@ -164,14 +177,158 @@ class TestFindDbHolders:
     def test_vault_slice_blocks_rekey_without_readable_fds(
         self, fake_proc: Path, fake_vault: SimpleNamespace, invocation: bytes
     ) -> None:
-        """Hardened signers hide their FDs; their managed slice remains observable."""
+        """Hardened signers hide their FDs; exact kernel locks remain observable."""
         _add_process(fake_proc, 66, cmdline=invocation, cgroup=_VAULT_CGROUP)
+        _add_lock(fake_proc, 66, fake_vault.db_path)
 
-        with patch.object(vault_rekey, "_holds_path_prefix", return_value=False) as inspect_fds:
+        with patch.object(vault_rekey, "_holds_db_files", return_value=None) as inspect_fds:
             holders = find_db_holders(fake_vault)
 
         assert [(h.pid, h.owned, h.service) for h in holders] == [(66, False, "host vault service")]
         inspect_fds.assert_not_called()
+
+    @pytest.mark.parametrize("holds_other_db", [False, True])
+    @pytest.mark.parametrize("locks_available", [False, True])
+    def test_readable_unrelated_service_does_not_veto_rekey(
+        self,
+        fake_proc: Path,
+        fake_vault: SimpleNamespace,
+        holds_other_db: bool,
+        locks_available: bool,
+    ) -> None:
+        """A visible empty or unrelated FD set is not a holder of this vault."""
+        other_db = fake_vault.db_path.with_name("other.db")
+        other_db.touch()
+        _add_process(
+            fake_proc,
+            66,
+            cmdline=_FOREIGN_ARGV,
+            cgroup=_VAULT_CGROUP,
+            holds=other_db if holds_other_db else None,
+        )
+        if holds_other_db:
+            _add_lock(fake_proc, 66, other_db)
+        if not locks_available:
+            (fake_proc / "locks").unlink()
+
+        assert find_db_holders(fake_vault) == ()
+
+    @pytest.mark.parametrize("holds_other_db", [False, True])
+    def test_lock_evidence_distinguishes_hardened_unrelated_services(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, holds_other_db: bool
+    ) -> None:
+        """Unobservable FDs do not hide the absence of a WAL lock on this DB."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        if holds_other_db:
+            other_db = fake_vault.db_path.with_name("other.db")
+            other_db.touch()
+            _add_lock(fake_proc, 66, other_db)
+
+        with patch.object(vault_rekey, "_holds_db_files", return_value=None):
+            assert find_db_holders(fake_vault) == ()
+
+    @pytest.mark.parametrize("lock_evidence", ["missing", "malformed", "unknown_owner"])
+    def test_unobservable_managed_service_remains_a_conservative_blocker(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, lock_evidence: str
+    ) -> None:
+        """Only losing both FD and kernel-lock evidence requires a slice-only veto."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        if lock_evidence == "missing":
+            (fake_proc / "locks").unlink()
+        elif lock_evidence == "malformed":
+            (fake_proc / "locks").write_text("unparseable\n")
+        else:
+            _add_lock(fake_proc, -1, fake_vault.db_path)
+
+        with patch.object(vault_rekey, "_holds_db_files", return_value=None):
+            holders = find_db_holders(fake_vault)
+
+        assert [(h.pid, h.owned) for h in holders] == [(66, False)]
+
+    @pytest.mark.parametrize("suffix", ["", "-wal", "-shm"])
+    def test_exact_database_and_sidecar_lock_owners_are_found(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, suffix: str
+    ) -> None:
+        """Kernel lock identity matches the target inode, including SQLite sidecars."""
+        path = fake_vault.db_path.with_name(fake_vault.db_path.name + suffix)
+        path.touch()
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        _add_lock(fake_proc, 66, path)
+
+        assert [h.pid for h in find_db_holders(fake_vault)] == [66]
+
+    def test_waiting_lock_request_is_not_a_held_lock(
+        self, fake_proc: Path, fake_vault: SimpleNamespace
+    ) -> None:
+        """The kernel's arrow-prefixed waiter entries do not identify current holders."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        _add_lock(fake_proc, 66, fake_vault.db_path, waiting=True)
+
+        assert find_db_holders(fake_vault) == ()
+
+    def test_same_user_is_read_from_status_not_proc_directory_owner(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Hardening may alter procfs ownership without changing the process's UID."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        _add_lock(fake_proc, 66, fake_vault.db_path)
+        original_stat = Path.stat
+
+        def stat(path: Path, *args, **kwargs):
+            if path == fake_proc / "66":
+                return SimpleNamespace(st_uid=0)
+            return original_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", stat)
+
+        assert [(h.pid, h.service) for h in find_db_holders(fake_vault)] == [
+            (66, "host vault service")
+        ]
+
+    def test_colon_in_cgroup_unit_name_preserves_slice_membership(
+        self, fake_proc: Path, fake_vault: SimpleNamespace
+    ) -> None:
+        """Only the first two colons delimit cgroup fields; later colons belong to its path."""
+        _add_process(
+            fake_proc,
+            66,
+            cmdline=_FOREIGN_ARGV,
+            cgroup=_VAULT_CGROUP.replace("external-signer.service", "external:signer.service"),
+        )
+        _add_lock(fake_proc, 66, fake_vault.db_path)
+
+        assert find_db_holders(fake_vault)[0].service == "host vault service"
+
+    def test_non_utf8_process_names_do_not_interrupt_the_scan(
+        self, fake_proc: Path, fake_vault: SimpleNamespace
+    ) -> None:
+        """Kernel process and unit names need not be UTF-8; UID and slice still parse."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        _add_lock(fake_proc, 66, fake_vault.db_path)
+        status = fake_proc / "66" / "status"
+        status.write_bytes(b"Name:\t\xff\n" + status.read_bytes())
+        (fake_proc / "66" / "cgroup").write_bytes(
+            _VAULT_CGROUP.encode().replace(b"external-signer", b"external-\xff-signer")
+        )
+
+        assert find_db_holders(fake_vault)[0].service == "host vault service"
+
+    @pytest.mark.parametrize("status", [None, "Name:\tunknown\n", "Uid:\n"])
+    def test_unverified_process_uid_is_not_inspected(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, status: str | None
+    ) -> None:
+        """Unavailable or malformed UID evidence must not authorize same-user handling."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, holds=fake_vault.db_path)
+        _add_lock(fake_proc, 66, fake_vault.db_path)
+        status_path = fake_proc / "66" / "status"
+        if status is None:
+            status_path.unlink()
+        else:
+            status_path.write_text(status)
+
+        with patch.object(vault_rekey, "_in_vault_slice") as inspect_cgroup:
+            assert find_db_holders(fake_vault) == ()
+        inspect_cgroup.assert_not_called()
 
     @pytest.mark.parametrize("slice_name", ["other-terok-vault.slice", "terok-vault.slice-backup"])
     def test_similar_slice_names_are_not_managed_vault_services(
@@ -184,18 +341,91 @@ class TestFindDbHolders:
             cmdline=_FOREIGN_ARGV,
             cgroup=_VAULT_CGROUP.replace("terok-vault.slice", slice_name),
         )
+        (fake_proc / "locks").unlink()
 
-        assert find_db_holders(fake_vault) == ()
+        with patch.object(vault_rekey, "_holds_db_files", return_value=None):
+            assert find_db_holders(fake_vault) == ()
 
     def test_other_users_vault_slice_does_not_block_rekey(
         self, fake_proc: Path, fake_vault: SimpleNamespace
     ) -> None:
         """A different user can independently run a signer under the same slice name."""
-        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        _add_process(
+            fake_proc,
+            66,
+            cmdline=_FOREIGN_ARGV,
+            cgroup=_VAULT_CGROUP,
+            holds=fake_vault.db_path,
+        )
+        _add_lock(fake_proc, 66, fake_vault.db_path)
         other_uid = os.getuid() + 1
 
-        with patch.object(vault_rekey.os, "getuid", return_value=other_uid):
+        with (
+            patch.object(vault_rekey.os, "getuid", return_value=other_uid),
+            patch.object(vault_rekey, "_in_vault_slice") as inspect_cgroup,
+        ):
             assert find_db_holders(fake_vault) == ()
+        inspect_cgroup.assert_not_called()
+
+    @pytest.mark.parametrize("suffix", [".backup", "-wal.backup", "-shm.extra"])
+    def test_same_prefix_file_and_lock_are_not_this_database(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, suffix: str
+    ) -> None:
+        """A different filename cannot borrow the DB path's prefix to veto rekey."""
+        unrelated = fake_vault.db_path.with_name(fake_vault.db_path.name + suffix)
+        unrelated.touch()
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP, holds=unrelated)
+        _add_lock(fake_proc, 66, unrelated)
+
+        assert find_db_holders(fake_vault) == ()
+
+    @pytest.mark.parametrize("fd_failure", ["directory", "link"])
+    def test_fd_permission_failure_is_distinct_from_an_empty_directory(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, fd_failure: str
+    ) -> None:
+        """An inaccessible descriptor set is unknown, not positive evidence of release."""
+        _add_process(
+            fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP, holds=fake_vault.db_path
+        )
+        (fake_proc / "locks").unlink()
+        inspection = (
+            patch.object(Path, "iterdir", side_effect=PermissionError)
+            if fd_failure == "directory"
+            else patch.object(vault_rekey.os, "readlink", side_effect=PermissionError)
+        )
+
+        with inspection:
+            holders = find_db_holders(fake_vault)
+
+        assert [(h.pid, h.owned) for h in holders] == [(66, False)]
+
+    @pytest.mark.parametrize("fd_failure", ["directory", "link"])
+    def test_vanished_fds_are_released_not_inaccessible(
+        self, fake_proc: Path, fake_vault: SimpleNamespace, fd_failure: str
+    ) -> None:
+        """A process or FD closing during inspection is not an unknown live holder."""
+        _add_process(
+            fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP, holds=fake_vault.db_path
+        )
+        (fake_proc / "locks").unlink()
+        inspection = (
+            patch.object(Path, "iterdir", side_effect=FileNotFoundError)
+            if fd_failure == "directory"
+            else patch.object(vault_rekey.os, "readlink", side_effect=FileNotFoundError)
+        )
+
+        with inspection:
+            assert find_db_holders(fake_vault) == ()
+
+    def test_unknown_database_inode_cannot_rule_out_a_hardened_holder(
+        self, fake_proc: Path, fake_vault: SimpleNamespace
+    ) -> None:
+        """Absent inode identity is unknown evidence rather than a lock-free snapshot."""
+        _add_process(fake_proc, 66, cmdline=_FOREIGN_ARGV, cgroup=_VAULT_CGROUP)
+        fake_vault.db_path.unlink()
+
+        with patch.object(vault_rekey, "_holds_db_files", return_value=None):
+            assert [h.pid for h in find_db_holders(fake_vault)] == [66]
 
     def test_unrelated_fds_do_not_match(self, fake_proc: Path, fake_vault: SimpleNamespace) -> None:
         """Holding some other file is not holding the credentials DB."""

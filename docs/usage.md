@@ -575,6 +575,10 @@ remains reserved for protected sandbox infrastructure. A host service can use
 fallback scope when the primary has no assignments; removing its last assignment
 restores that fallback. Dotted names alone do not imply inheritance.
 
+Before changing the vault passphrase, stop any host signer using that vault.
+Terok reports it as a rekey blocker rather than killing a PID that systemd
+could restart. Start the consuming service again after the passphrase change.
+
 In the SSH routing TUI, press **p** to show the selected public key for
 copying, **n** to mint with an editable name, and **f** to make a linked key
 the selected scope's default. The default link is marked with `*`.
