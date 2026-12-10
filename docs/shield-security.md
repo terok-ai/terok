@@ -436,12 +436,13 @@ nothing; a refusal says so where a silent grant would not.  Write the host
 into [`shield.allow`](#per-project-allow-and-break-glass-override) and
 [reload](#reloading-the-policy-of-a-running-task) the task's policy.
 
-The refusal comes before anything changes, so it leaves your own runtime
-deny of such a target in place too.  No allow lifts that deny: it holds the
-target on that task through every restart and policy reload, whatever the
-project allows, and only a
-[break-glass override](#breaking-glass-on-a-running-task) reaches the target
-from that task.
+One thing a live allow still does for such a target: it lifts your own
+runtime deny of it.  That deny sits above the project's allow, so it holds a
+host that `shield.allow` lists.  The allow takes the deny back and grants
+nothing: the host is as reachable as it was before the deny.  The command
+says so and exits zero, and the lift is audited as `deny_lifted`.  The allow
+lifts the deny of the target it is given: lift the deny of a name by that
+name, and the deny of a range by that range.
 
 ---
 
@@ -740,13 +741,14 @@ other task.  Other running tasks of the project are left alone until they
 restart or are [reloaded](#reloading-the-policy-of-a-running-task).  A
 target held by the task's own runtime deny has that
 deny lifted too — live, or for the task's next start — since no project grant
-reaches past it.  A deny of a target in a private range is the exception:
-[no allow lifts it](#live-allows-stop-at-the-security-tier), and the result
-says so.  Every result says what took effect now and what waits for a
-next start or a policy reload.  A `--to task` promotion of a name that has
-come to resolve to a private address is refused, as every
-[live allow](#live-allows-stop-at-the-security-tier) of one is: promote it to
-the project if the host is yours.
+reaches past it.  For a target in a private range the lift is all the
+[live allow](#live-allows-stop-at-the-security-tier) does: the grant is the
+project's, and the task takes it at its next start or policy reload.  Every
+result says what took effect now and what waits for a
+next start or a policy reload.  A `--to task` promotion of a target in a
+private range lifts the task's own deny of it and grants nothing.  With no
+such deny it is refused, as every live allow of a private address is:
+promote it to the project if the host is yours.
 
 The review also **suggests egress sets**: a greedy cover of the targets nothing
 allows yet, by the sets the project does not enable — the set covering the most

@@ -644,15 +644,36 @@ def test_a_private_range_refusal_from_the_shield_points_at_the_project() -> None
     assert "policy reload" in str(refused.value)
 
 
-def test_a_private_range_refusal_under_the_tasks_own_deny_says_the_deny_stays() -> None:
-    """Shield refuses the allow before it lifts anything: no project grant reaches that task."""
+def test_a_private_range_refusal_under_the_tasks_own_deny_points_at_the_project_too() -> None:
+    """Shield refuses only when it found no deny of the target to lift: the review was older."""
     with _task([_entry(_HOST, standing="operator-deny")]) as task:
         task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
-        with pytest.raises(PromotionRefused, match="keeps its own runtime deny") as refused:
+        with pytest.raises(PromotionRefused, match="promote it to the project") as refused:
             promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
     assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in str(refused.value)
-    assert "break-glass override" in str(refused.value)
-    assert "promote it to the project" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("live", "when"),
+    [
+        pytest.param(True, "now", id="running"),
+        pytest.param(False, "from its next start", id="stopped"),
+    ],
+)
+def test_a_task_promotion_lifts_the_tasks_own_deny_of_a_private_target_and_grants_nothing(
+    live: bool, when: str
+) -> None:
+    """Shield lifts the deny and grants nothing: the result says both, and what opens the target."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, live=live, lifted=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+        assert task.path.read_text(encoding="utf-8") == _YML
+    assert result.notes == (f"Lifted task {_NAME}/{_TASK}'s own runtime deny of {_HOST} {when}",)
+    (warning,) = result.warnings
+    assert "The allow itself opened nothing" in warning
+    assert "promote it to the project" in warning
+    assert (result.live, result.next_start, result.failed) == (live, not live, False)
 
 
 def test_the_kill_switch_refusal_propagates() -> None:
@@ -1072,9 +1093,27 @@ def test_a_project_promotion_a_private_address_refuses_live_still_holds_in_the_f
     assert "its next start or policy reload" in warning
 
 
-def test_a_project_promotion_leaves_the_tasks_own_deny_of_a_private_address() -> None:
-    """Shield refuses the allow that would lift the deny, so the grant never reaches that task:
-    the result must not promise it a next start or a reload."""
+def test_a_project_promotion_lifts_the_tasks_own_deny_of_a_private_address() -> None:
+    """Shield lifts the deny and grants nothing live: the grant is the project's, and the
+    result says when the task takes it."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "information"
+    assert not result.live
+    assert result.next_start
+    assert (
+        f"Lifted task {_NAME}/{_TASK}'s own deny of {_HOST} now; it picks the grant up at its "
+        "next start or policy reload."
+    ) in result.notes
+    assert "took none of" not in result.message
+
+
+def test_a_private_range_refusal_on_the_lift_path_says_no_deny_is_left() -> None:
+    """Shield refuses a private target only when no deny of it is left to lift, so the
+    project's grant reaches the task at its next start or policy reload."""
     with _task([_entry(_HOST, standing="operator-deny")]) as task:
         task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
@@ -1083,15 +1122,14 @@ def test_a_project_promotion_leaves_the_tasks_own_deny_of_a_private_address() ->
     assert not result.live
     (warning,) = result.warnings
     assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
-    assert f"keeps its own runtime deny of {_HOST}" in warning
-    assert "break-glass override" in warning
-    assert "picks it up" not in warning
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "may still stand" not in warning
 
 
 def test_a_live_allow_that_failed_says_the_deny_may_still_stand_and_what_lifts_it() -> None:
     """Shield can fail once the deny is lifted, when dnsmasq does not reload: the result claims
     neither state.  While the deny stands no start or reload brings the grant in, and an allow
-    for the task lifts it.  Only a private-range refusal is the deny that no allow lifts."""
+    for the task lifts it."""
     with _task([_entry(_HOST, standing="operator-deny")]) as task:
         task.manager.allow.side_effect = RuntimeError("podman gone")
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)

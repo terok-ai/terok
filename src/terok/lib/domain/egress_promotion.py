@@ -610,13 +610,25 @@ def _promote_to_task(
             "past the security tier"
         ) from refusal
     except PrivateRangeRefusal as refusal:
-        if candidate.tier == TIER_OPERATOR_DENY:
-            raise PromotionRefused(_own_deny_stays(task, target, refusal)) from refusal
         raise PromotionRefused(
             f"{refusal.cause}: an allow for one task opens no private address — if the host "
             "is yours, promote it to the project, and the task takes it at its next start or "
             "policy reload"
         ) from refusal
+    if granted.lifted:
+        when = "now" if granted.live else "from its next start"
+        return PromotionResult(
+            target,
+            REMEDY_TASK,
+            notes=(f"Lifted task {task.label}'s own runtime deny of {target} {when}",),
+            warnings=(
+                f"The allow itself opened nothing: {target} is in a private network range, or "
+                "resolves into one, and the task reaches it only where the project allows it "
+                "— promote it to the project if it is not allowed there",
+            ),
+            live=granted.live,
+            next_start=not granted.live,
+        )
     lifted = (
         " — its own runtime deny of it is lifted" if candidate.tier == TIER_OPERATOR_DENY else ""
     )
@@ -814,14 +826,15 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
     (the grant joins that task's runtime overlay and stays with it).  A
     stopped task needs nothing — it starts with the project's grant — unless
     its own runtime deny holds the target: that deny sits above any project
-    grant, so it is lifted in the task's overlay for its next start.  Where
-    the lift does not land, the deny stands, and the result must not promise
-    the task a grant its next start would bring: a deny of a target in a
-    private range is never lifted
-    ([`_own_deny_stays`][terok.lib.domain.egress_promotion._own_deny_stays]).
-    A live allow that fails can fail after the lift: shield adds the
-    addresses, then reloads dnsmasq.  That result says the deny may still
-    stand, not that it does.
+    grant, so it is lifted in the task's overlay for its next start.  A
+    target in a private range takes no live allow: shield lifts the task's
+    own deny of it and grants nothing, and the task picks the grant up at
+    its next start or policy reload.  Where the lift does not land, the deny
+    stands, and the result must not promise the task a grant its next start
+    would bring.  A live allow that fails can fail after the lift: shield
+    adds the addresses, then reloads dnsmasq.  That result says the deny may
+    still stand, not that it does.  A private-range refusal is the one
+    failure that says no deny of the target is left to lift.
     """
     target = candidate.target
     lift = candidate.tier == TIER_OPERATOR_DENY
@@ -845,17 +858,22 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             )
         )
     except RuntimeError as exc:
-        if lift and isinstance(exc, PrivateRangeRefusal):
-            return _Applied(warnings=(f"{_own_deny_stays(task, target, exc)}.",))
         waits = (
             f"its own runtime deny of {target} may still stand, and while it does, {lifts_it}"
-            if lift
+            if lift and not isinstance(exc, PrivateRangeRefusal)
             else "it picks it up at its next start or policy reload"
         )
         return _Applied(warnings=(f"Not applied to task {task.label} now ({exc}); {waits}.",))
     if not granted.live:
         return _Applied(
             notes=(f"Lifted task {task.label}'s own deny of {target} from its next start.",)
+        )
+    if granted.lifted:
+        return _Applied(
+            notes=(
+                f"Lifted task {task.label}'s own deny of {target} now; it picks the grant up "
+                "at its next start or policy reload.",
+            )
         )
     if not granted.ips:
         waits = (
@@ -873,21 +891,6 @@ def _apply_to_task(task: _TaskContext, candidate: EgressCandidate) -> _Applied:
             "it stays in that task's runtime overlay.",
         ),
         live=True,
-    )
-
-
-def _own_deny_stays(task: _TaskContext, target: str, refusal: PrivateRangeRefusal) -> str:
-    """What a promotion says when the task's own runtime deny holds a target in a private range.
-
-    A live allow is what lifts a runtime deny, and shield refuses one for a
-    private address before it changes anything.  So the deny stays in the
-    task's runtime overlay, through every restart and policy reload, and
-    holds the target there whatever the project grants.
-    """
-    return (
-        f"{refusal.cause}, and a live allow lifts no deny of a private address: task "
-        f"{task.label} keeps its own runtime deny of {target}, through a restart and a policy "
-        "reload too — only a break-glass override reaches it from that task"
     )
 
 
