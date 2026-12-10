@@ -373,6 +373,12 @@ Connections already established run on: the ruleset accepts established
 traffic ahead of every tier.  On a stopped task a reload writes the policy
 for the next start.
 
+A reload that fails says what it applied.  One failure calls for a restart:
+the task's DNS runs through its own dnsmasq, and when none runs, nothing
+serves the names of the new policy.  The reload still rebuilds the ruleset,
+so the firewall follows the policy, and then fails with that message.
+Restart the task to get its DNS back.
+
 In the TUI it is `p` on the task's action list — *reload policy*.  `e` on
 the same list — *rules* — shows the nft ruleset in force on the task: its
 posture, the chains, and the sets with the addresses they hold now.  It is

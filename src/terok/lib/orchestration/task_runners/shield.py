@@ -258,8 +258,9 @@ def task_shield_reload(project_name: str, task_id: str) -> ShieldState:
         SystemExit: The project or the task is not there, or the task has
             never run.
         RuntimeError: The task was created without the shield, the kill
-            switch is set, or the running ruleset is not one shield
-            recognises: the message says what was changed by then.
+            switch is set, the running ruleset is not one shield recognises,
+            or the task's dnsmasq does not take the new config: the message
+            says what was changed by then.
         ValueError: Shield refuses an entry of the policy.  Nothing was
             changed.
         ExecError: Shield's, when a command it runs to rebuild the ruleset
