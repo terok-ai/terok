@@ -259,12 +259,12 @@ def task_shield_reload(project_name: str, task_id: str) -> ShieldState:
             never run.
         RuntimeError: The task was created without the shield, the kill
             switch is set, the running ruleset is not one shield recognises,
-            or the task's dnsmasq does not take the new config: the message
-            says what was changed by then.
+            the rebuild of the ruleset fails, or the task's dnsmasq does not
+            take the new config.  The message says what was changed by
+            then, and, once the policy is written, that a restart applies
+            it.
         ValueError: Shield refuses an entry of the policy.  Nothing was
             changed.
-        ExecError: Shield's, when a command it runs to rebuild the ruleset
-            fails.
     """
     project, cname, task_dir = _task_container(project_name, task_id)
     if not ShieldManager(task_dir).state_dir.is_dir():
