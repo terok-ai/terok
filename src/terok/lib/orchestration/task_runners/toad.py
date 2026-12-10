@@ -149,20 +149,23 @@ def task_run_toad(
     if unrestricted:
         _apply_unrestricted_env(env)
 
+    # Publish on the loopback address the link names, so the URL we print
+    # reaches the container (``::1`` stays ``[::1]``, ``127.0.0.2`` stays
+    # itself).  LAN exposure goes to ``0.0.0.0``.  The address is recorded
+    # with the task: ``podman start`` replays it, so a restart has to
+    # apply the same cleartext policy to it.
+    if not is_loopback_host(pub_host):
+        bind_addr = "0.0.0.0"  # nosec B104
+    elif pub_host.strip().lower() == "localhost":
+        bind_addr = _LOCALHOST
+    else:
+        bind_addr = url_host(pub_host.strip("[]"))
+
     meta["mode"] = "toad"
     meta["unrestricted"] = unrestricted
     meta["debug"] = debug
+    meta["web_bind"] = bind_addr
     write_task_state(meta_path, meta)
-
-    # Preserve the address family when the public host is a loopback — binding
-    # ::1 to 127.0.0.1 would make the URL we print (``http://[::1]:…``)
-    # unreachable.  LAN exposure still goes to ``0.0.0.0``.
-    if pub_host == "::1":
-        bind_addr = "[::1]"
-    elif is_loopback_host(pub_host):
-        bind_addr = _LOCALHOST
-    else:
-        bind_addr = "0.0.0.0"  # nosec B104
 
     task_dir = project.tasks_root / str(task_id)
     # ``terok-toad-entry`` (from the caddy/toad roster entries) owns the

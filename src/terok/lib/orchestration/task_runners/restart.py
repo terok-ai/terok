@@ -41,6 +41,8 @@ from ...util.ansi import (
     yellow as _yellow,
 )
 from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
+from ...util.net import require_cleartext_opt_in
+from ..environment import confirm_leaked_credentials
 from ..hooks import run_hook
 from ..ports import assign_web_port, release_web_port
 from ..tasks import container_name, load_task_meta
@@ -507,7 +509,18 @@ def _stop_running_container(
 def _start_and_report_restart(
     project: ProjectConfig, task_id: str, mode: str, cname: str, meta: dict, meta_path: Path
 ) -> None:
-    """Start the (stopped) container, apply shield policy, print how to reach it."""
+    """Start the (stopped) container, apply shield policy, print how to reach it.
+
+    A retained toad container replays the port publication it was created
+    with, so the cleartext policy is applied to that recorded address
+    before ``podman start``; a container from before the address was
+    recorded is judged by the public host configured now.
+    """
+    if mode == "toad":
+        require_cleartext_opt_in(
+            str(meta.get("web_bind") or get_public_host()),
+            what="The task web link, token included,",
+        )
     task_dir = project.tasks_root / str(task_id)
     startup_warnings = _podman_start(project, cname)
     _assert_running(project, cname)
@@ -576,6 +589,9 @@ def _recreate_in_place(
             f"its original prompt.  Create a new task with:\n"
             f'  terok task run {project.name} "<prompt>" --mode headless'
         )
+    # The relaunch asks about leaked credentials; asking here first keeps a
+    # refusal from leaving the task with its container already gone.
+    confirm_leaked_credentials(project)
 
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))

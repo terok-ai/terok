@@ -429,6 +429,30 @@ def test_task_restart_recreate_debug_fails_closed_on_malformed_meta() -> None:
         run_cli.assert_called_once_with(project_name, task_id, unrestricted=None, debug=False)
 
 
+def test_task_restart_recreate_asks_about_leaked_credentials_before_the_teardown() -> None:
+    """A refused launch question leaves the retained container in place."""
+    project_name = "proj_restart_ask_first"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name)
+
+        runtime_mock = _mock_runtime(_mock_container(state="exited"))
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
+            patch(
+                "terok.lib.orchestration.task_runners.restart.confirm_leaked_credentials",
+                side_effect=SystemExit("Launch stopped"),
+            ),
+            patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
+            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            pytest.raises(SystemExit, match="Launch stopped"),
+        ):
+            task_restart(project_name, task_id, fresh=True)
+
+        sandbox.return_value.rm.assert_not_called()
+        run_cli.assert_not_called()
+
+
 def test_task_restart_missing_toad_container_recreates_via_toad_runner() -> None:
     """A gone toad container takes the recreate rung through the toad runner."""
     project_name = "proj_restart_toad_gone"

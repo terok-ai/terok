@@ -22,6 +22,14 @@ from terok.lib.integrations.executor import CLAUDE_OAUTH_UNROUTED_ENV, CLAUDE_OA
 from tests.testnet import VAULT_LOOPBACK_URL
 
 
+@pytest.fixture(autouse=True)
+def _fresh_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with no remembered answer about leaked credentials."""
+    from terok.lib.orchestration import environment
+
+    monkeypatch.setattr(environment, "_approved_mounts", set())
+
+
 def _roster() -> SimpleNamespace:
     """A roster double: claude → anthropic, codex → openai, openrouter its own provider."""
     return SimpleNamespace(
@@ -522,6 +530,30 @@ class TestLeakedCredentialsScan:
         assert "terok vault clean" in str(stop.value)
         assert "--yes" in str(stop.value)
         assert "ERROR" in capsys.readouterr().err
+
+    def test_an_approval_is_remembered_for_the_process(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A preflight answer carries into the launch's own check: one report, one question."""
+        from terok.lib.orchestration import environment
+
+        monkeypatch.setattr(environment, "_approved_mounts", set())
+        mounts = Path("/tmp/terok-testing/mounts-approved")
+        with (
+            patch(
+                "terok.lib.integrations.executor.scan_leaked_credentials",
+                return_value=[("claude", Path("/tmp/terok-testing/m/.credentials.json"))],
+            ) as scan,
+            patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
+            patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
+            patch("terok.lib.orchestration.environment.confirm_or_exit") as ask,
+        ):
+            environment._confirm_leaked_credentials(mounts)
+            environment._confirm_leaked_credentials(mounts)
+
+        ask.assert_called_once()
+        scan.assert_called_once()
+        assert capsys.readouterr().err.count("ERROR") == 1
 
     def test_no_output_when_nothing_leaked(self, capsys: pytest.CaptureFixture[str]) -> None:
         """A clean scan prints nothing — no empty ERROR block."""

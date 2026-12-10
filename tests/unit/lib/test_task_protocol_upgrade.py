@@ -43,6 +43,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "_validate_restart_preconditions") as preconditions,
         patch.object(restart, "require_image_input_protocol", create=True) as image_protocol,
         patch.object(restart, "_print_reach_footer"),
+        patch.object(restart, "confirm_leaked_credentials"),
         patch.object(restart, "run_hook"),
         patch.object(restart, "_sandbox") as sandbox,
         patch.object(restart, "task_run_cli") as cli,

@@ -554,6 +554,19 @@ def _vault_patch_provider_sets(
     return enabled, disabled
 
 
+_approved_mounts: set[Path] = set()
+"""Mount trees whose leaked credentials the operator has already accepted in this process."""
+
+
+def confirm_leaked_credentials(project: ProjectConfig) -> None:
+    """Preflight for a launch that first destroys something: ask about leaked credentials now.
+
+    The launch asks again on its own path; an approval given here is
+    remembered for the process, so the question is put once.
+    """
+    _confirm_leaked_credentials(project_mounts_dir(project))
+
+
 def _confirm_leaked_credentials(mounts_dir: Path) -> None:
     """Report real credential files found in shared mounts and let the operator decide.
 
@@ -578,6 +591,8 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
     from ..core.config import is_claude_oauth_exposed, is_codex_oauth_exposed
     from ..util.ansi import bold, red, supports_color, yellow
 
+    if mounts_dir in _approved_mounts:
+        return
     leaked = scan_leaked_credentials(mounts_dir)
     color = supports_color()
 
@@ -619,6 +634,7 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
                 "Run `terok vault clean` to remove them, or pass --yes to launch anyway."
             ),
         )
+        _approved_mounts.add(mounts_dir)
 
 
 # ---------- Clone-cache workspace seeding ----------

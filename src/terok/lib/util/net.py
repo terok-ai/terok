@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from urllib.parse import urlsplit
 
@@ -35,16 +36,19 @@ def url_host(host: str) -> str:
     return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
-"""Spellings of this machine's loopback: bound or advertised here, a web endpoint never leaves it."""
-
 ALLOW_CLEARTEXT_ENV = "TEROK_ALLOW_CLEARTEXT"
 """Set to ``1`` to serve plain HTTP beyond loopback on a trusted LAN."""
 
 
 def is_loopback_host(host: str) -> bool:
-    """Whether *host* names this machine's loopback interface."""
-    return host.strip().lower() in LOOPBACK_HOSTS
+    """Whether *host* names this machine's loopback: ``localhost`` or any loopback address."""
+    candidate = host.strip().lower().strip("[]")
+    if candidate == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
 
 
 def require_cleartext_opt_in(host: str, *, what: str) -> None:
