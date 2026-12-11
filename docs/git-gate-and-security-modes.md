@@ -111,7 +111,7 @@ gatekeeping:
     surface_in_tasks: true  # default: true
 ```
 
-Behind the warning sits the gate's recovery layer: every destructive agent update (force-push, delete) leaves a named backup under `refs/terok/backup/<branch>/…`, expired after the gate's `backup_retention_days` (default 30), with the always-on reflog (`gc.reflogExpire`, 90 days) as the unnamed last resort.
+Behind the warning sits the gate's recovery layer: every destructive agent update (force-push, delete) leaves a named backup under `refs/terok/backup/<branch>/…` (a backup the push hook cannot write only warns), expired after the gate's `backup_retention_days` (default 30), with the always-on reflog (`gc.reflogExpire`, 90 days) as the unnamed last resort for the branches that still exist: git deletes a branch's reflog together with the branch.
 
 **Auto-sync** (`gatekeeping.auto_sync`):
 Automatically sync gate branches when upstream changes are detected. Opt-in (default: disabled).
