@@ -69,10 +69,15 @@ Agent pushes are **directed to the gate** rather than upstream:
       names neither the host nor the repository, so the vault cannot
       limit a key to some repositories: whatever the key opens, the
       task opens, the real upstream included.
+    - **Forge logins reach the forge API.**  A `gh` or `glab` login
+      stored in the vault is brokered to the project's tasks, in
+      gatekeeping mode too.  With write scope, the API writes commits
+      and branches without git.
 
-    The gate stops a push to the upstream only when the task holds no
-    key with push access to it.  To keep the gate's own key out of the
-    tasks, let the gate sync with your SSH agent
+    The gate stops a change to the upstream only when the task holds no
+    credential with write access to it: no SSH key that may push, and
+    no brokered forge token with write scope.  To keep the gate's own
+    key out of the tasks, let the gate sync with your SSH agent
     (`ssh.use_personal: true`) and keep keys that reach the upstream
     out of the project's vault scope.
 
