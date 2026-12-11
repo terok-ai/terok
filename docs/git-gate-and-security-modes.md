@@ -55,28 +55,31 @@ Agent pushes are **directed to the gate** rather than upstream:
 - The container's default `origin` points to the gate, not upstream
 - Humans review and promote changes from the gate to upstream
 
-!!! note "What the gate does and does not guarantee"
+!!! warning "What the gate does and does not guarantee"
 
     The gate controls which remote is configured as `origin`. It does
-    **not** technically prevent the agent from adding other remotes or
-    making outbound network connections. If the agent knows an upstream
-    URL (e.g. from git history or environment), it could attempt to
-    reach it — the same way any online actor could attempt to access a
-    public repository.
+    **not** keep the agent from the upstream:
 
-    The gate is most effective when combined with:
+    - **The network reaches the upstream.**  The upstream host is on
+      every project's shield allowlist, in gatekeeping mode too, and a
+      new task's shield starts down unless `shield.down_on_task_run` is
+      `false`.
+    - **Every SSH key of the project's vault scope is served to its
+      tasks** — the key the gate syncs with included.  A signature
+      names neither the host nor the repository, so the vault cannot
+      limit a key to some repositories: whatever the key opens, the
+      task opens, the real upstream included.
 
-    - **The shield** (egress firewall) — blocks outbound connections
-      to hosts not on the allowlist
-    - **Per-project SSH keys** — a convenience feature for accessing
-      private repos from containers. These are ordinary deploy keys
-      that only work if the user registers them on the upstream host;
-      they do not add security on their own.
+    The gate stops a push to the upstream only when the task holds no
+    key with push access to it.  To keep the gate's own key out of the
+    tasks, let the gate sync with your SSH agent
+    (`ssh.use_personal: true`) and keep keys that reach the upstream
+    out of the project's vault scope.
 
 ### Options
 
-**SSH agent access** (when SSH key is registered via `terok project ssh-init`):
-The vault's SSH signer is available even in gatekeeping mode. Useful for repos with private submodules. Ensure the key has no write access to upstream — otherwise the agent could push to upstream despite the gate configuration.
+**SSH agent access** (when an SSH key is registered via `terok project ssh-init`):
+The vault's SSH signer serves the project's keys to its tasks in gatekeeping mode too — the same keys the gate syncs with. Useful for repos with private submodules. Ensure no served key has write access to upstream — otherwise the agent can push to upstream past the gate.
 
 **External remote** (`gatekeeping.expose_external_remote: true`):
 Add the upstream URL as a remote named `external` in the container's git config. This is "relaxed gatekeeping" — the agent can see and interact with upstream, but `origin` still points to the gate. Use this when the agent needs to pull from upstream but you still want pushes to go through human review via the gate.
