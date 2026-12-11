@@ -296,7 +296,7 @@ before you publish it.
 
     | Configuration | Pathway | Notes |
     |:---|:---|:---|
-    | **no key in the vault** (HTTPS upstream, or `ssh.use_personal`) | `Upstream ←SSH→ Gate ←HTTP→ Task` | Task holds no upstream credentials; the network still reaches upstream |
+    | **no key in the vault** (HTTPS upstream, or `ssh.use_personal`) | `Upstream ←SSH→ Gate ←HTTP→ Task` | Task gets no SSH key; a brokered `gh` or `glab` login still reaches the forge API, and the network reaches upstream |
     | | `Gate —human→ Upstream` | Promotion is manual |
     | **+ external remote** | `Upstream ←SSH→ Gate ←HTTP→ Task` | `origin` still points to gate |
     | | `Task —fetch→ Upstream` | The remote grants no access of its own |
@@ -343,7 +343,7 @@ graph TB
 | Mode | Container has SSH access? | Agent can reach upstream? |
 |------|----------------------|--------------------------|
 | **Online** | Yes — via vault SSH signer | Yes — push via SSH |
-| **Gatekeeping, no key in the vault** | No | Over the network, yes — without credentials it reads a public upstream at most |
+| **Gatekeeping, no key in the vault** | No | Over the network, yes — over git it reads a public upstream at most; a brokered `gh` or `glab` login with write scope still changes the upstream through the forge API |
 | **Gatekeeping + SSH key** | Yes — via vault SSH signer | Yes — wherever the key reaches, push included if the key may push |
 
 The gate needs a key to sync with an SSH upstream. The key question is
