@@ -22,8 +22,9 @@ Frontends that act on a task's shield build the manager through
 [`task_shield_manager`][terok.lib.orchestration.task_runners.shield.task_shield_manager],
 never bare: the kill switch reaches sandbox only through terok's config.
 The values the manager hands back travel through here as well —
-``AllowResult``, ``OverrideRevocation`` and the ``SecurityTierRefusal`` an
-allow of a security-tier host raises; ``HarvestReport`` / ``HarvestEntry``
+``AllowResult``, ``OverrideRevocation`` and the two refusals an allow raises,
+``SecurityTierRefusal`` for a security-tier host and ``PrivateRangeRefusal``
+for an address in a private range; ``HarvestReport`` / ``HarvestEntry``
 with their ``TIER_*`` standings and ``REMEDY_*`` remedies; ``ShieldReading``
 of a ``ShieldState``; ``RotationRisk``; and ``validate_target``, shield's
 own grammar for a target.
@@ -40,6 +41,14 @@ one promotion and returns a ``PromotionResult``, or raises
 [`export_egress`][terok.lib.domain.egress_promotion.export_egress] writes the
 JSON user groups send back.  All three block — call them from a worker
 thread.
+
+Two task verbs come from the task runners, and block as well:
+[`task_shield_reload`][terok.lib.orchestration.task_runners.shield.task_shield_reload]
+applies the project's current policy to a task that keeps running, with
+[`shield_reload_summary`][terok.lib.orchestration.task_runners.shield.shield_reload_summary]
+wording its result, and
+[`task_shield_rules`][terok.lib.orchestration.task_runners.shield.task_shield_rules]
+reads the ruleset in force.
 """
 
 from __future__ import annotations
@@ -79,6 +88,7 @@ if TYPE_CHECKING:
         HarvestEntry as HarvestEntry,
         HarvestReport as HarvestReport,
         OverrideRevocation as OverrideRevocation,
+        PrivateRangeRefusal as PrivateRangeRefusal,
         RecoveryStatus as RecoveryStatus,
         RotationRisk as RotationRisk,
         SandboxConfig as SandboxConfig,
@@ -100,7 +110,10 @@ if TYPE_CHECKING:
         standalone_only as shield_standalone_only,
     )
     from terok.lib.orchestration.task_runners import (
+        shield_reload_summary as shield_reload_summary,
         task_shield_manager as task_shield_manager,
+        task_shield_reload as task_shield_reload,
+        task_shield_rules as task_shield_rules,
     )
 
 #: Public name -> defining module (PEP 562 lazy resolution).
@@ -117,6 +130,7 @@ _LAZY: dict[str, str] = {
     "HarvestReport": "terok.lib.integrations.sandbox",
     "OverrideRevocation": "terok.lib.integrations.sandbox",
     "PROMOTION_DESTINATIONS": "terok.lib.domain.egress_promotion",
+    "PrivateRangeRefusal": "terok.lib.integrations.sandbox",
     "PromotionRefused": "terok.lib.domain.egress_promotion",
     "PromotionResult": "terok.lib.domain.egress_promotion",
     "PromotionSeverity": "terok.lib.domain.egress_promotion",
@@ -146,9 +160,12 @@ _LAZY: dict[str, str] = {
     "promote_egress": "terok.lib.domain.egress_promotion",
     "review_egress": "terok.lib.domain.egress_promotion",
     "shield_is_container_arg": "terok.lib.integrations.shield:is_container_arg",
+    "shield_reload_summary": "terok.lib.orchestration.task_runners",
     "shield_needs_container": "terok.lib.integrations.shield:needs_container",
     "shield_standalone_only": "terok.lib.integrations.shield:standalone_only",
     "task_shield_manager": "terok.lib.orchestration.task_runners",
+    "task_shield_reload": "terok.lib.orchestration.task_runners",
+    "task_shield_rules": "terok.lib.orchestration.task_runners",
     "tier_heading": "terok.lib.domain.egress_promotion",
     "validate_target": "terok.lib.integrations.sandbox",
 }
@@ -166,6 +183,7 @@ __all__ = [
     "HarvestReport",
     "OverrideRevocation",
     "PROMOTION_DESTINATIONS",
+    "PrivateRangeRefusal",
     "PromotionRefused",
     "PromotionResult",
     "PromotionSeverity",
@@ -194,8 +212,11 @@ __all__ = [
     "review_egress",
     "shield_is_container_arg",
     "shield_needs_container",
+    "shield_reload_summary",
     "shield_standalone_only",
     "task_shield_manager",
+    "task_shield_reload",
+    "task_shield_rules",
     "tier_heading",
     "validate_target",
 ]

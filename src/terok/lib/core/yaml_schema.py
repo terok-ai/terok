@@ -34,7 +34,15 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from terok.lib.core.project_model import validate_branch_name
 from terok.lib.integrations.clearance import RawClearanceSection
@@ -45,6 +53,8 @@ from terok.lib.integrations.sandbox import (
     RawSSHSection,
     ServicesMode,
     WaylandMode,
+    validate_project_allow,
+    validate_target,
 )
 
 # ---------------------------------------------------------------------------
@@ -333,6 +343,16 @@ class RawGatekeepingSection(BaseModel):
         return data
 
 
+def _project_allow_entry(entry: str) -> str:
+    """One ``shield.allow`` entry, held to shield's own rule for the project-allow tier.
+
+    The check runs when the project loads, so an entry shield would refuse
+    names its key there, not in the launch that first meets it.
+    """
+    validate_project_allow(entry)
+    return entry
+
+
 class RawShieldOverride(BaseModel):
     """One ``shield.override`` break-glass entry (shield's t10 tier).
 
@@ -347,7 +367,10 @@ class RawShieldOverride(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     host: str = Field(
-        description="Host, IP, or CIDR to allow above the deny (a range is logged as a warning)"
+        description=(
+            "Host, IP, or CIDR to allow above the deny, on every port "
+            "(a range is logged as a warning)"
+        )
     )
     reason: str = Field(description="Why this break-glass override exists (audit trail)")
 
@@ -359,6 +382,23 @@ class RawShieldOverride(BaseModel):
             "running task too; a task started later never gets it"
         ),
     )
+
+    @field_validator("host")
+    @classmethod
+    def _host_without_a_port(cls, host: str) -> str:
+        """Refuse a host that is no bare target — one carrying a port above all.
+
+        An override opens the whole host.  A port that was read and dropped
+        would pass for one that is enforced.
+        """
+        try:
+            validate_target(host)
+        except ValueError as exc:
+            raise ValueError(
+                f"{exc} — an override names a host, an IP address or a CIDR alone and "
+                "opens every port on it; shield.allow holds a host with its port"
+            ) from None
+        return host
 
 
 class RawShieldProjectSection(BaseModel):
@@ -382,17 +422,24 @@ class RawShieldProjectSection(BaseModel):
     sets: list[str] | None = Field(
         default=None,
         description=(
-            "Egress sets granted to this project's tasks (t40): built-in sets, "
-            "and your own from ``~/.config/terok/egress-sets/<name>.txt``.  "
+            "Egress sets granted to this project's tasks: built-in sets, which "
+            "reach public destinations only, and your own from "
+            "``~/.config/terok/egress-sets/<name>.txt``.  "
             "``recommended`` grants every built-in set (never your own); unset "
             "or an empty list grants none.  A named user set whose file is "
             "missing or invalid fails the project's load.  "
             "See ``terok shield sets`` for the available names"
         ),
     )
-    allow: list[str] = Field(
+    allow: list[Annotated[str, AfterValidator(_project_allow_entry)]] = Field(
         default_factory=list,
-        description="Extra hosts allowed at egress (shield's t40 project-allow tier)",
+        description=(
+            "Extra hosts allowed at egress (shield's t40 project-allow tier): a domain "
+            "name, an IP address or a CIDR.  ``host:port`` allows that port only, TCP "
+            "and UDP.  A host on your own network is reached too: shield resolves such "
+            "an entry when the task starts, restarts or reloads its policy, and allows "
+            "the addresses it finds"
+        ),
     )
     override: list[RawShieldOverride] = Field(
         default_factory=list,

@@ -17,12 +17,14 @@ surface is the [`ShieldManager`][terok_sandbox.ShieldManager] /
 registry has its own adapter, ``terok.lib.integrations.shield``.
 
 The manager's operator-facing values travel with it: what an allow or a
-break-glass did (``AllowResult``, ``OverrideRevocation``, and the
-``SecurityTierRefusal`` an allow of a security-tier host raises), what a
+break-glass did (``AllowResult``, ``OverrideRevocation``, and the two
+refusals an allow raises: ``SecurityTierRefusal`` for a security-tier host,
+``PrivateRangeRefusal`` for an address in a private range), what a
 task reached for (``HarvestReport`` of ``HarvestEntry`` rows, classified by
 the ``TIER_*`` standing and ``REMEDY_*`` remedies), what the live ruleset
 reads (``ShieldReading`` of a ``ShieldState``), what a degraded DNS tier pins
-(``RotationRisk``), and shield's own target grammar (``validate_target``).
+(``RotationRisk``), and shield's own target grammar (``validate_target``,
+and ``validate_project_allow`` for what the project-allow tier holds).
 ``ClearanceMode`` is the ``services.clearance`` vocabulary sandbox owns.
 
 Foundation-layer symbols (``ConfigStack`` / ``ConfigScope`` /
@@ -93,6 +95,7 @@ if TYPE_CHECKING:
         PassphraseTier as PassphraseTier,
         PendingOp as PendingOp,
         PodmanRuntime as PodmanRuntime,
+        PrivateRangeRefusal as PrivateRangeRefusal,
         ProvisioningPlan as ProvisioningPlan,
         RawRunSection as RawRunSection,
         RawSSHSection as RawSSHSection,
@@ -169,6 +172,7 @@ if TYPE_CHECKING:
         systemd_creds_available as systemd_creds_available,
         systemd_creds_has_tpm2 as systemd_creds_has_tpm2,
         validate_passthrough_args as validate_passthrough_args,
+        validate_project_allow as validate_project_allow,
         validate_target as validate_target,
         yaml_update_section as yaml_update_section,
         yellow as yellow,
@@ -188,6 +192,7 @@ _LAZY: dict[str, str] = {
     "HarvestEntry": "terok_sandbox",
     "HarvestReport": "terok_sandbox",
     "OverrideRevocation": "terok_sandbox",
+    "PrivateRangeRefusal": "terok_sandbox",
     "REMEDY_HOST_PORT": "terok_sandbox",
     "REMEDY_OVERRIDE": "terok_sandbox",
     "REMEDY_PROJECT": "terok_sandbox",
@@ -202,6 +207,7 @@ _LAZY: dict[str, str] = {
     "TIER_OPERATOR_DENY": "terok_sandbox",
     "TIER_PRIVATE": "terok_sandbox",
     "TIER_SECURITY": "terok_sandbox",
+    "validate_project_allow": "terok_sandbox",
     "validate_target": "terok_sandbox",
     "ApplyPendingResult": "terok_sandbox",
     "BackupRef": "terok_sandbox",
@@ -329,6 +335,7 @@ __all__ = [
     "HarvestEntry",
     "HarvestReport",
     "OverrideRevocation",
+    "PrivateRangeRefusal",
     "REMEDY_HOST_PORT",
     "REMEDY_OVERRIDE",
     "REMEDY_PROJECT",
@@ -343,6 +350,7 @@ __all__ = [
     "TIER_OPERATOR_DENY",
     "TIER_PRIVATE",
     "TIER_SECURITY",
+    "validate_project_allow",
     "validate_target",
     "ApplyPendingResult",
     "BackupRef",

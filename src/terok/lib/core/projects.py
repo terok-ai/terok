@@ -59,6 +59,7 @@ from .config import (
 from .egress_sets import (
     EGRESS_SETS,
     RECOMMENDED_SET,
+    USER_ORIGIN,
     EgressEdit,
     describe_egress_sets,
     granting_egress_set,
@@ -795,13 +796,15 @@ def set_project_snippet_inline(project_name: str, snippet: str) -> Path:
 
 
 def add_project_shield_allow(project_name: str, host: str) -> EgressEdit:
-    """Append *host* to the project's ``shield.allow`` — unless something grants it already.
+    """Append *host* to the project's ``shield.allow`` — unless the operator grants it already.
 
     Nothing is written when *host* is the project's git upstream host (its
-    tasks reach that already), when an enabled egress set names it, or when
-    ``shield.allow`` has it; the result says which.  Otherwise *host* joins
-    the end of the list, and the project's tasks pick it up at their next
-    start.
+    tasks reach that already), when an enabled egress set of the operator's
+    own names it, or when ``shield.allow`` has it; the result says which.
+    Otherwise *host* joins the end of the list, and the project's tasks pick
+    it up at their next start.  A built-in set that names *host* does not
+    stand in for the entry: it reaches public addresses only, and the entry
+    reaches a private one too.
 
     Raises:
         ValueError: *host* is not a host
@@ -819,7 +822,9 @@ def add_project_shield_allow(project_name: str, host: str) -> EgressEdit:
             f"{host} is the project's git upstream host, which its tasks reach already; "
             "nothing written",
         )
-    if granted_by := granting_egress_set(host, project.shield_sets, project.known_family):
+    if granted_by := granting_egress_set(
+        host, project.shield_sets, project.known_family, origin=USER_ORIGIN
+    ):
         return EgressEdit(
             cfg_path,
             False,
@@ -929,21 +934,31 @@ def add_project_shield_override(
 def egress_set_users() -> dict[str, tuple[str, ...]]:
     """Which projects name each egress set in ``shield.sets``, by set name.
 
-    Reads every project's ``project.yml`` as written, so a project that
-    fails to load because a user set it names went missing still counts as
-    using it; a file that does not parse at all is skipped.  Only explicit
-    mentions count — ``recommended`` never covers a user set — so for a
-    user set this is exactly the projects an edit to it widens.
+    Reads every project's ``project.yml`` as written, with no schema in
+    between, so a project that fails to load still counts as using the
+    sets it names: one whose user set went missing, and one whose file the
+    schema refuses over another key.  A file that does not parse at all
+    is skipped.  Only explicit mentions count — ``recommended`` never
+    covers a user set — so for a user set this is exactly the projects an
+    edit to it widens.
     """
     users: dict[str, list[str]] = {}
     for project_name, cfg_path in sorted(_discover_project_paths().items()):
-        try:
-            names = _parse_project_yaml(cfg_path).shield.sets or ()
-        except SystemExit:
-            continue
-        for name in dict.fromkeys(names):
+        for name in dict.fromkeys(_sets_as_written(cfg_path)):
             users.setdefault(name, []).append(project_name)
     return {name: tuple(projects) for name, projects in users.items()}
+
+
+def _sets_as_written(cfg_path: Path) -> list[str]:
+    """The set names in ``shield.sets`` of the file at *cfg_path*, as written.
+
+    No name when the file cannot be read or parsed, or holds no such list.
+    """
+    try:
+        names = _yaml_load(cfg_path.read_text(encoding="utf-8"))["shield"]["sets"]
+    except Exception:  # noqa: BLE001 - YAML parsers can raise anything; such a file names no set
+        return []
+    return [name for name in names if isinstance(name, str)] if isinstance(names, list) else []
 
 
 def _shield_list(shield: dict[str, Any], key: str, cfg_path: Path) -> list[Any] | None:

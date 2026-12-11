@@ -201,6 +201,28 @@ def test_the_hint_says_when_a_task_grant_lands() -> None:
     assert "lifts your own runtime deny" in running
 
 
+@pytest.mark.parametrize("destination", [REMEDY_PROJECT, REMEDY_SET, REMEDY_OVERRIDE])
+def test_the_hint_names_the_reload_for_a_project_wide_grant(destination: str) -> None:
+    """A running task of the project takes the grant at a policy reload, not only at a start."""
+    hint = destination_hint(
+        destination, _candidate(), project=_PROJECT, task_id=_TASK, running=False
+    )
+
+    assert f"every task of {_PROJECT}" in hint
+    assert "next start or policy reload" in hint.replace("\n", " ")
+
+
+def test_the_break_glass_confirmation_names_the_reload() -> None:
+    """What the operator confirms says when the hole opens for the project's other tasks."""
+    request = PromotionRequest(REMEDY_OVERRIDE, reason=_REASON, expires=_TODAY)
+
+    message = promote_mod._break_glass_message(
+        _candidate(tier=TIER_SECURITY), request, project=_PROJECT, running=True
+    )
+
+    assert f"every task of {_PROJECT}, from its next start or policy reload" in message
+
+
 # ── The modal ────────────────────────────────────────────────────────
 
 
@@ -532,6 +554,20 @@ async def test_a_break_glass_is_confirmed_before_anything_is_written(engine: Mag
         "expires": _TODAY + timedelta(days=7),
     }
     assert app.result is engine.return_value
+
+
+@pytest.mark.asyncio
+async def test_a_private_range_break_glass_names_shield_allow_as_the_way_to_keep_it(
+    engine: MagicMock,
+) -> None:
+    """The confirm says an override opens every port, and where a kept host or one port goes."""
+    app = _Host(_form(_candidate(PRIVATE_LAN_IP, TIER_PRIVATE)))
+    async with app.run_test() as pilot:
+        await _break_glass(pilot, app)
+        message = " ".join(str(app.screen.query_one("#confirm-message", Static).render()).split())
+
+    assert "opens every port" in message
+    assert "write it into shield.allow instead (host or host:port)" in message
 
 
 @pytest.mark.asyncio

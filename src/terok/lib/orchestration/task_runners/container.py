@@ -43,7 +43,7 @@ from terok.lib.integrations.sandbox import (
 
 from ...core import runtime as _rt
 from ...core.config import make_sandbox_config
-from ...core.egress_sets import resolve_egress_sets
+from ...core.egress_sets import BUILT_IN_ORIGIN, USER_ORIGIN, resolve_egress_sets
 from ...core.projects import load_project
 from ...util.ansi import blue as _blue, supports_color as _supports_color, yellow as _yellow
 from ...util.logging_utils import timed_phase
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
 
 _NO_EGRESS = EgressProjection()
-"""No roster projection — the launch paths that author no t20/t30 tier."""
+"""No roster projection — the launch paths that take no t20/t30 entry from the roster."""
 
 
 _EXPIRES_MARKER = "%expires="
@@ -68,22 +68,41 @@ that day, until the host's local midnight that ends it."""
 
 
 def _compose_shield_tiers(project: ProjectConfig) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Author the project's t40 (project-allow) + t10 (override) shield tiers.
+    """Author the two tiers the operator wrote: t40 (project-allow) and t10 (override).
 
     t40 = the upstream git host (so the agent can reach its own remote once
-    the shield is UP), the project's egress sets (``shield.sets`` — built-in
-    sets and the operator's own, none unless the project selects them;
-    ``os-packages`` resolves by the image's package family), and its custom
-    ``shield.allow`` hosts, de-duplicated and order-preserving.  t10 = the
-    project's break-glass ``shield.override`` entries, one line per host, each
-    carrying its expiry for shield to enforce (``_override_lines``).
+    the shield is UP), the operator's own egress sets among ``shield.sets``,
+    and the ``shield.allow`` entries, de-duplicated and order-preserving.
+    Shield pins a t40 entry that is a private address, resolves to one or
+    carries a port: it reaches a host on the operator's network, and holds a
+    port to that port.  So only what the operator wrote is filed here; the
+    built-in sets go to t30
+    ([`_shipped_allow`][terok.lib.orchestration.task_runners.container._shipped_allow]).
+    t10 = the project's break-glass ``shield.override`` entries, one line per
+    host, each carrying its expiry for shield to enforce (``_override_lines``).
     """
     allow: list[str] = []
     if project.upstream_url and (host := git_remote_host(project.upstream_url)):
         allow.append(host)
-    allow.extend(resolve_egress_sets(project.shield_sets, project.known_family))
+    allow.extend(resolve_egress_sets(project.shield_sets, project.known_family, origin=USER_ORIGIN))
     allow.extend(project.shield_allow)
     return tuple(dict.fromkeys(allow)), _override_lines(project.shield_override)
+
+
+def _shipped_allow(project: ProjectConfig, egress: EgressProjection) -> tuple[str, ...]:
+    """Author t30: the allows that ship with the software, for public destinations only.
+
+    The roster's provider allows in *egress*, then the built-in egress sets
+    the project selects (none unless it selects them; ``os-packages``
+    resolves by the image's package family), de-duplicated and
+    order-preserving.  Shield never pins a t30 entry, so a shipped name that
+    comes to answer with a private address opens nothing on the operator's
+    network.
+    """
+    built_in = resolve_egress_sets(
+        project.shield_sets, project.known_family, origin=BUILT_IN_ORIGIN
+    )
+    return tuple(dict.fromkeys((*egress.provider_allow, *built_in)))
 
 
 def _override_lines(overrides: Iterable[ShieldOverride]) -> tuple[str, ...]:
@@ -412,7 +431,7 @@ def _run_container(
                 task_id=task_id,
                 dossier_path=task_dossier_path,
                 allow_debugger=allow_debugger,
-                egress=egress,
+                egress=replace(egress, provider_allow=_shipped_allow(project, egress)),
                 broker_context=broker_context,
                 project_allow=project_allow,
                 override=override,

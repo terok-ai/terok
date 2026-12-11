@@ -39,7 +39,10 @@ from .restart import (  # noqa: F401 - re-exported public API
 )
 from .shield import (  # noqa: F401 - re-exported public API
     resolve_container_uuid,
+    shield_reload_summary,
     task_shield_manager,
+    task_shield_reload,
+    task_shield_rules,
 )
 from .toad import task_run_toad  # noqa: F401 - re-exported public API
 
@@ -47,6 +50,7 @@ __all__ = [
     "DetachedSummary",
     "HeadlessRunRequest",
     "resolve_container_uuid",
+    "shield_reload_summary",
     "task_followup_headless",
     "ensure_task_running",
     "task_restart",
@@ -54,4 +58,6 @@ __all__ = [
     "task_run_headless",
     "task_run_toad",
     "task_shield_manager",
+    "task_shield_reload",
+    "task_shield_rules",
 ]

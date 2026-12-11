@@ -140,6 +140,13 @@ def _shield_bypass_off(cname: str, task_dir: Path) -> None:
     task_shield_manager(task_dir).bypass_off(cname)
 
 
+def _shield_reload(project_name: str, task_id: str) -> str:
+    """Apply the project's current policy to this task; return what that did, in words."""
+    from terok.lib.api.shield import shield_reload_summary, task_shield_reload
+
+    return shield_reload_summary(task_id, task_shield_reload(project_name, task_id))
+
+
 _ROTATION_NOTICE_TIMEOUT_S = 20.0
 """How long a posture notice carrying the degraded-tier warning stays up.
 
@@ -153,6 +160,7 @@ _SHIELD_ACTION_PHRASES: dict[str, str] = {
     "up": "raise the shield",
     "bypass": "open the bypass window",
     "bypass-off": "close the bypass window",
+    "reload": "reload the shield policy",
 }
 
 
@@ -914,6 +922,8 @@ class TaskActionsMixin(_MixinBase):
             )
         elif action == "bypass-off":
             self.notify(f"Bypass window closed for task {task_id}")
+        elif action == "reload":
+            self.notify(detail or f"Shield policy reloaded for task {task_id}")
 
     def _notify_shield_disabled(self) -> bool:
         """Warn the user and return ``True`` if the shield kill-switch is active."""
@@ -961,6 +971,42 @@ class TaskActionsMixin(_MixinBase):
             )
         else:
             self._action_shield_toggle("bypass-off", _shield_bypass_off)
+
+    def _action_shield_reload(self) -> None:
+        """Apply the project's current policy to the current task; its posture stays.
+
+        What an edit to ``project.yml`` needs to reach a task that keeps
+        running: no restart.  The notice says which posture the task kept, or
+        that a stopped task takes the policy at its next start.
+        """
+        if self._notify_shield_disabled():
+            return
+        if not self.current_project_name or not self.current_task:
+            self.notify("No task selected.")
+            return
+        pid, tid = self.current_project_name, self.current_task.task_id
+        self._action_shield_toggle("reload", lambda _cname, _task_dir: _shield_reload(pid, tid))
+
+    async def _action_shield_rules(self) -> None:
+        """Show the current task's nft ruleset in force — what ``terok shield rules`` prints.
+
+        The listing enters the container's network namespace, so it is read
+        off the UI thread.
+        """
+        if not self.current_project_name or not self.current_task:
+            self.notify("No task selected.")
+            return
+        from terok.lib.api.shield import task_shield_rules
+
+        from .text_screens import TextViewScreen
+
+        pid, tid = self.current_project_name, self.current_task.task_id
+        try:
+            rules = await asyncio.to_thread(task_shield_rules, pid, tid)
+        except (SystemExit, Exception) as exc:  # noqa: BLE001 - a read; shown instead of raised
+            self.notify(f"Could not read the shield rules of task {tid}: {exc}", severity="error")
+            return
+        await self.push_screen(TextViewScreen(rules, title=f"Shield rules — task {tid}"))
 
     async def _action_shield_harvest(self) -> None:
         """Open the harvest screen: what this task reached for, and promoting what it needed.

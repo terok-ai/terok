@@ -236,7 +236,7 @@ def test_the_listing_groups_by_tier_with_ready_to_run_commands(
     for flags in ("--to task", "--to project", "--to set:python"):
         assert f"{command} --target pypi.org {flags}" in out
     assert "--to set:NAME" in out  # granted.example.org has no suggested set
-    assert "already granted by shield.allow" in out
+    assert str(_REVIEW.candidate("granted.example.org").covered_note) in out  # type: ignore[union-attr]
     assert tier_heading(TIER_SECURITY) in out
     assert (
         f"{command} --target api.vendor.example --to override --reason 'WHY' "

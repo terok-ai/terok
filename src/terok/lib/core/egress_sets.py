@@ -1,28 +1,31 @@
 # SPDX-FileCopyrightText: 2026 Jiri Vyskocil
 # SPDX-License-Identifier: Apache-2.0
 
-"""Egress allowlist sets — named t40 content a project opts into.
+"""Egress allowlist sets — named allow content a project opts into.
 
 Named bundles of hosts a task can be granted at MID granularity: coarse
 enough that a user picks a handful of named sets instead of authoring host
 lists, fine enough that a Python-only project doesn't drag in container
 registries.  The selection (``shield.sets`` in ``project.yml``) feeds the
-authored t40 project-allow tier (ordinary allows — a security-deny always
-wins), alongside the project's git remote host and its custom
-``shield.allow``.
+shield's allow tiers (ordinary allows — a security-deny always wins),
+alongside the project's git remote host and its custom ``shield.allow``.
 
-Two origins share one flat namespace:
+Two origins share one flat namespace, and the origin decides the tier:
 
 - **Built-in** sets ([`EGRESS_SETS`][terok.lib.core.egress_sets.EGRESS_SETS])
   ship with terok: well-known development endpoints, read-only.  The
   ``os-packages`` set alone resolves through terok-executor's
   ``package_repo_hosts`` — which distro repos a task needs is image
-  knowledge, keyed on the project's detected package family.
+  knowledge, keyed on the project's detected package family.  They go to
+  t30, which reaches public destinations only: a name terok ships never
+  opens an address on the operator's own network.
 - **User** sets are the operator's own: one ``<name>.txt`` per set in
   [`egress_sets_dir`][terok.lib.core.config.egress_sets_dir], one host per
   line, ``#`` comments.  The name comes from the file name alone and can
   never be a built-in set's, ``recommended`` or ``none`` — such a file is
-  reported and ignored, never shadowing anything.
+  reported and ignored, never shadowing anything.  They go to t40 with
+  ``shield.allow``, where a host the operator wrote is reached on a
+  private address too.
 
 No set applies unless the project selects it (the TUI chooser or
 ``terok shield sets`` write ``shield.sets``).
@@ -41,6 +44,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -196,11 +200,13 @@ def normalize_egress_host(host: str) -> str:
     top: no ``*.`` wildcard (a launch on a DNS tier without live dnsmasq
     cannot resolve one, and these lists name hosts, not patterns), and not
     ``localhost``, which shield reserves for ``+localhost:PORT`` grants.
+    A port is refused, never dropped: shield enforces one only on an entry
+    the operator writes into ``shield.allow`` by hand.
 
     Raises:
         ValueError: Naming *host* and the rule it breaks.
     """
-    from terok.lib.integrations.sandbox import validate_target
+    from terok.lib.integrations.sandbox import validate_project_allow, validate_target
 
     candidate = host.strip().lower()
     if not candidate:
@@ -220,9 +226,11 @@ def normalize_egress_host(host: str) -> str:
     try:
         validate_target(candidate)
     except ValueError:
-        raise ValueError(
-            f"{host.strip()!r} is not a domain name, an IP address or a CIDR"
-        ) from None
+        problem = "is not a domain name, an IP address or a CIDR"
+        with suppress(ValueError):
+            validate_project_allow(candidate)
+            problem = "carries a port, which only a shield.allow entry holds — list the host alone"
+        raise ValueError(f"{host.strip()!r} {problem}") from None
     return candidate
 
 
@@ -493,7 +501,9 @@ def egress_set_hosts(name: str, family: str | None) -> tuple[str, ...]:
     return _user_set_hosts(name)
 
 
-def resolve_egress_sets(names: tuple[str, ...] | None, family: str | None) -> tuple[str, ...]:
+def resolve_egress_sets(
+    names: tuple[str, ...] | None, family: str | None, *, origin: EgressSetOrigin | None = None
+) -> tuple[str, ...]:
     """Resolve a set selection into its hosts (order-preserving, de-duplicated).
 
     *names* is the project's ``shield.sets``;
@@ -502,22 +512,44 @@ def resolve_egress_sets(names: tuple[str, ...] | None, family: str | None) -> tu
     nothing and ``recommended`` resolves every built-in set.  Each set
     resolves through
     [`egress_set_hosts`][terok.lib.core.egress_sets.egress_set_hosts].
+
+    *origin* keeps the sets of one origin only — the launch files the
+    built-in sets and the operator's own under different shield tiers.
     """
     hosts: list[str] = []
-    for name in selected_egress_sets(names):
+    for name in _sets_of(names, origin):
         hosts += egress_set_hosts(name, family)
     return tuple(dict.fromkeys(hosts))
 
 
-def granting_egress_set(host: str, names: tuple[str, ...] | None, family: str | None) -> str | None:
+def granting_egress_set(
+    host: str,
+    names: tuple[str, ...] | None,
+    family: str | None,
+    *,
+    origin: EgressSetOrigin | None = None,
+) -> str | None:
     """The first set in a ``shield.sets`` selection that grants *host* by name, or ``None``.
 
     An exact match on the normalized host — the question a writer asks
     before adding it elsewhere.  (On the ``dnsmasq-live`` DNS tier a listed
     domain also admits its subdomains; whether that covers a host is the
     caller's tier-aware question, not this one.)
+
+    *origin* keeps the sets of one origin only: a built-in set reaches
+    public destinations only, so its grant is not the grant of a set the
+    operator wrote.
     """
-    for name in selected_egress_sets(names):
+    for name in _sets_of(names, origin):
         if host in egress_set_hosts(name, family):
             return name
     return None
+
+
+def _sets_of(names: tuple[str, ...] | None, origin: EgressSetOrigin | None) -> tuple[str, ...]:
+    """The sets *names* grants that are of *origin* — every one of them for ``None``."""
+    return tuple(
+        name
+        for name in selected_egress_sets(names)
+        if origin is None or origin == (BUILT_IN_ORIGIN if name in EGRESS_SETS else USER_ORIGIN)
+    )

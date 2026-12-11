@@ -29,11 +29,12 @@ toggle, or the `shield.down_on_task_run` config — the nftables rules
 switch to allow, but the OCI hook infrastructure remains in place and the
 private-range (RFC 1918) reject and the explicit deny sets stay unless you
 pass `--disengage` — the **disengaged** posture enforces nothing at all.
-A private host or range can be opened in any posture with a `shield.override`
-entry (a CIDR is accepted but logged as a warning); the private-range reject
-sits above the allow tiers, so a plain `shield.allow` entry does not open it
-— `--disengage` opens everything without an override.  **Audit logging
-continues.**
+A private host or range is reachable in any posture once the project names
+it: in [`shield.allow`](#per-project-allow-and-break-glass-override), in one
+of your own egress sets, or in a break-glass `shield.override` (a CIDR is
+accepted there but logged as a warning).  A built-in egress set, a live
+`terok shield allow` and a clearance *Allow* never open a private address —
+`--disengage` opens everything.  **Audit logging continues.**
 
 ### What you lose protection against
 
@@ -51,13 +52,14 @@ this to the allowlist; it does not stop injection from content served by
 allowlisted hosts.
 
 **Internal network exposure** (with `down --disengage`, with the shield
-disabled, or through a private `shield.override` entry).  Containers
-without egress filtering can reach hosts on private networks (RFC 1918
-ranges: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).  On a host
-connected to a corporate LAN, VPN, or cloud VPC, that exposes internal
+disabled, or through a private `shield.allow` or `shield.override` entry).
+Containers without egress filtering can reach hosts on private networks
+(RFC 1918 ranges: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).  On a
+host connected to a corporate LAN, VPN, or cloud VPC, that exposes internal
 services to the agent.  Plain `shield down` keeps the private-range
-reject in place; a `shield.override` entry opens only the host or range
-it names.
+reject in place; a `shield.allow` or `shield.override` entry opens only the
+host or range it names — and a `shield.allow` entry with a port, only that
+port.
 
 ### What you keep
 
@@ -124,7 +126,7 @@ shield:
 
 ## Egress Sets
 
-Named bundles of hosts feed the project-allow tier so common workflows keep
+Named bundles of hosts feed the allow tiers so common workflows keep
 working while the shield is up.  Two kinds share one namespace in
 `shield.sets`:
 
@@ -146,24 +148,25 @@ working while the shield is up.  Two kinds share one namespace in
 
   The file name is the set's name — lowercase letters, digits and `-`, so
   this one is `vendor-mirrors`.  No wildcards (`*.vendor.example` cannot be
-  resolved on a DNS tier without live dnsmasq; list each host), no ports,
-  and not `localhost`.  A file named after a built-in set, `recommended` or
+  resolved on a DNS tier without live dnsmasq; list each host), no ports
+  (only a `shield.allow` entry holds one), and not `localhost`.  A file
+  named after a built-in set, `recommended` or
   `none` is ignored rather than shadowing anything, and `terok shield sets`
   says so.
 
-  A set reaches only **public** destinations.  Its entries are project
-  allows, and the shield refuses every private address (RFC 1918, and IPv6
-  ULA) in the security tier, above any set — so a private range in a set
-  file, or an internal mirror whose name resolves to a private address,
-  is still refused.  Nothing warns you: the set loads and lists as usual,
-  and the refusals show in the task's harvest as `private_range`.  Reach a
-  private host with a
-  [`shield.override`](#per-project-allow-and-break-glass-override) instead,
-  with its reason and expiry.
+  Your own sets reach your own network too.  You wrote their entries, so
+  they stand with
+  [`shield.allow`](#per-project-allow-and-break-glass-override): a private
+  address (RFC 1918, IPv6 ULA), a private range, or an internal mirror
+  whose name resolves to a private address is reached, pinned the same way.
+  A built-in set reaches only **public** destinations: whatever its names
+  resolve to, a private address stays refused, and the refusal shows in the
+  task's harvest as `private_range`.
 
 Run `terok shield sets` to list both kinds: the built-in sets with their
 hosts, and your own with their files and the projects that name them —
-the projects an edit to a set's file widens, from their tasks' next start.
+the projects an edit to a set's file widens, from their tasks' next start or
+policy reload.
 
 No set applies unless the project selects it in `shield.sets` in
 `project.yml`; without a selection, the project-allow tier holds only the
@@ -198,9 +201,12 @@ hand.
 
 Two caveats worth knowing:
 
-- Set entries are ordinary t40 allows — a security-deny and the
-  private-range reject always win over them, and on the `dnsmasq-live` DNS
-  tier a listed domain admits its subdomains by suffix match.
+- Set entries are ordinary allows — a security-deny always wins over them,
+  and the private-range reject wins over a built-in set — and on the
+  `dnsmasq-live` DNS tier a listed domain admits its subdomains by suffix
+  match.  The suffix match reaches public addresses only: a name in one of
+  your own sets opens the private addresses of that name alone, so list
+  each host on your own network by its own name.
 - Hostname allowlists cannot cover community *mirror pools* (Fedora's
   metalink hands dnf arbitrary mirror hosts).  The `os-packages` set
   covers the distros' own hosts (metalink + primary download); a blocked
@@ -272,6 +278,7 @@ the egress sets:
 shield:
   allow:                # extra hosts allowed while the shield is up
     - ftp.mirror.example.org
+    - buildbox.lan.example:22   # one port of a host on your own network
   override:             # break-glass: reachable despite a security-deny
     - host: api.anthropic.com
       reason: direct SDK testing against the live endpoint
@@ -279,16 +286,43 @@ shield:
 ```
 
 - **`shield.allow`** entries join the project-allow tier alongside the
-  project's git remote host and its selected egress sets.  They are
-  ordinary allows: a security-deny still wins over them.
+  project's git remote host and your own egress sets.  A security-deny
+  still wins over them.  Otherwise, what you write there — a host, an IP
+  address or a CIDR — is allowed:
+    - **A port holds.**  `host:22` allows that port alone, TCP and UDP;
+      without a port the entry opens every port.  A port goes on one host:
+      on a wildcard or a CIDR the project fails to load, rather than have
+      the port ignored.  `localhost:PORT` reaches a service on the host
+      itself, one port at a time.
+    - **A host on your own network is reached.**  A private address
+      (RFC 1918, IPv6 ULA), a private range, or a name that resolves to a
+      private address opens — under plain `shield down` too.  A git remote
+      on your own network is reached the same way.
+    - **Such an entry is pinned.**  The shield resolves its name on the
+      host when the task starts, restarts or
+      [reloads](#reloading-the-policy-of-a-running-task).  An entry with a
+      port opens that port on exactly the addresses it found.  An entry
+      without a port is pinned for the private addresses it found: its
+      public addresses stay an ordinary allow, which follows DNS on the
+      `dnsmasq-live` tier.  A pin does not follow DNS, and it opens
+      addresses, not names: it holds the addresses of the entry's own
+      name, and another name at one of them is reached too, on the ports
+      the pin opens.  When the name moves, reload, and list a host at
+      another address by its own name.  Whoever answers for the name on
+      the host decides where it leads, so every pin is logged and audited
+      as `pinned`, with its addresses.
 - **`shield.override`** entries sit *above* the security-deny — the only
   way to reach a host terok deliberately denies, such as a vault-relayed
-  provider endpoint, or a private (RFC 1918) address.  A host, IP, or CIDR
+  provider endpoint.  An override reaches a private (RFC 1918) address
+  too, but a host on your own network that is meant to stay reachable
+  belongs in `shield.allow`.  A host, IP, or CIDR
   per entry — opening the agent to several local services is a legitimate
   way to run, but a range widens a whole subnet through the firewall, so
   shield logs it as a warning (and an `override_range` audit event) at
   launch — a mandatory `reason` for the audit trail, and an optional
-  `expires` date.  For a vault-relayed host an override adds the *direct*
+  `expires` date.  An override opens every port: an entry with a port
+  fails the project load, and the error names `shield.allow` as the place
+  for it.  For a vault-relayed host an override adds the *direct*
   route only: agents keep relaying their keys through the vault.  No
   override reaches the hard-deny floor (link-local, cloud metadata) or the
   host's own loopback, which a `+localhost:PORT` shield grant reaches one
@@ -307,7 +341,8 @@ shield:
 
 The policy tiers are recomputed from the current roster and project
 config on every launch **and every plain restart**, so config edits reach
-a stopped task the next time it starts.
+a stopped task the next time it starts.  A running task takes them with a
+[reload](#reloading-the-policy-of-a-running-task).
 
 > **Migration note (0.9):** terok tasks compose no shield profile.  Move
 > hosts from a customized profile under `~/.config/terok/shield/profiles`
@@ -316,6 +351,42 @@ a stopped task the next time it starts.
 > vault-protected provider endpoint needs a `shield.override` entry (with
 > its auditable reason and expiry), because allows compose below the
 > security-deny, which always wins.
+
+### Reloading the Policy of a Running Task
+
+An edit to `project.yml` — a new `shield.allow` entry, another egress set —
+reaches a running task with a reload, without a restart:
+
+```bash
+terok shield reload <project> <task>
+```
+
+A reload gives the task the policy its next restart would give it.  It
+composes the tiers from today's roster and project config, resolves every
+name again, and rebuilds the task's ruleset.  The shield keeps its posture
+— up stays up, down stays down — and an open
+[bypass window](#the-bypass-window-a-timed-allow-all) keeps the time it had
+left.  A reload does to the overrides what a restart does: a live
+`terok shield override` grant ends, and an authored override revoked live
+with `--off` comes back.  The task's own runtime allows and denies stay.
+Connections already established run on: the ruleset accepts established
+traffic ahead of every tier.  On a stopped task a reload writes the policy
+for the next start.
+
+A reload undoes nothing, and one that fails says what it applied.  Once the
+new policy is written for the task, every failure ends the same way: the
+next start of the task applies the policy, so restart the task.  One such
+failure is in the task's DNS, which runs through its own dnsmasq: when none
+runs, or it does not restart, nothing serves the names of the new policy.
+The reload still rebuilds the ruleset, so the firewall follows the policy,
+and then fails with that message.
+
+In the TUI it is `p` on the task's action list — *reload policy*.  `e` on
+the same list — *rules* — shows the nft ruleset in force on the task: its
+posture, the chains, and the sets with the addresses they hold now.  It is
+the text `terok shield rules <project> <task>` prints.  Read it to see what
+a policy came to: a pinned `shield.allow` entry shows in the
+`pinned_allow_*` and `pinned_port_allow_*` sets.
 
 ### Breaking Glass on a Running Task
 
@@ -360,6 +431,27 @@ first, so an address a vault host has moved to is caught as well.  What a
 live allow *may* lift is your own runtime deny — `terok shield deny`, or a
 clearance *Deny* — which it flips.
 
+A live allow opens no private address either.  A target that is an address
+in a private range (RFC 1918, IPv6 ULA), or a name that resolves to one, is
+refused the same way — before anything changes, audited as `allow_refused`:
+
+```text
+Error: buildbox.lan.example resolves to 192.168.1.50, in a private network range — only a project allow or a break-glass override opens it: write it into shield.allow and reload the policy, or use a shield.override (reason + expires)
+```
+
+The address would join a set the private-range reject sits above, and open
+nothing; a refusal says so where a silent grant would not.  Write the host
+into [`shield.allow`](#per-project-allow-and-break-glass-override) and
+[reload](#reloading-the-policy-of-a-running-task) the task's policy.
+
+One thing a live allow still does for such a target: it lifts your own
+runtime deny of it.  That deny sits above the project's allow, so it holds a
+host that `shield.allow` lists.  The allow takes the deny back and grants
+nothing: the host is as reachable as it was before the deny.  The command
+says so and exits zero, and the lift is audited as `deny_lifted`.  The allow
+lifts the deny of the target it is given: lift the deny of a name by that
+name, and the deny of a range by that range.
+
 ---
 
 ## The Bypass Window — a Timed Allow-All
@@ -388,8 +480,9 @@ logged** — not everything:
 
 - The window sits *below* the security tier.  Vault-relayed provider hosts
   (and anything sharing their addresses), the private ranges and the hard-deny
-  floor (link-local, cloud metadata) stay refused; reaching any of them takes
-  a `shield.override`, with its reason and expiry.  A window is not a
+  floor (link-local, cloud metadata) stay refused.  A host on your own
+  network takes a `shield.allow` entry; a vault-relayed one takes a
+  `shield.override`, with its reason and expiry.  A window is not a
   disengage.
 - It opens only while the shield is **up** — the UP posture's chain is the
   only one that reads it.  Under `shield down`, which accepts by default
@@ -568,7 +661,8 @@ break-glass override's reason and expiry — both required, the expiry today
 or later — and has a break-glass confirmed once more before it writes
 anything.  A refusal stays in the form, next to what to fix; a promotion's
 result is announced with when it takes effect — live on the task now, or at
-its next start — and the review reloads on the same target.  When nothing was
+its next start or policy reload — and the review reloads on the same target.
+When nothing was
 harvested, the screen says what that means: with audit off, nothing could
 be; with it on, what the shield's current posture records (under DOWN, what
 UP would refuse is accepted, and recorded as accepted only because the
@@ -607,7 +701,7 @@ promote it — the destinations that tier allows, and no others:
 | `t40` | nothing allows it — refused, let through by a bypass window, or accepted only because the shield was down | `--to task`, `--to project`, `--to set:NAME` |
 | `t20_operator` | your own runtime deny (`terok shield deny`, a clearance *Deny*) | `--to task`, `--to project` |
 | `t20_security` | the security tier — vault-relayed provider hosts, and anything sharing their addresses | `--to override`: break-glass, with a reason and an expiry the kernel enforces |
-| `t20_private` | a private network range (RFC 1918, ULA) | `--to override`: break-glass, with a reason and an expiry |
+| `t20_private` | a private network range (RFC 1918, ULA) | `--to override`: break-glass, with a reason and an expiry — to keep the host, write it into `shield.allow` by hand |
 | `t00` | the hard-deny floor (link-local, cloud metadata) | nothing, ever |
 | `t00` | the host's own loopback (`host.containers.internal`) | nothing: only a per-port `+localhost:PORT` shield grant reaches it |
 
@@ -616,13 +710,24 @@ The tier is the one the review, `--json` and the
 a name with several addresses — takes the most restrictive, with that tier's
 destinations: a remedy has to work for every address the target was seen at.
 
+The review marks a target the project **already grants** and names the
+grant: the git upstream host, an enabled egress set, `shield.allow` or a
+`shield.override`.  The task was refused all the same, so the policy it runs
+is older than the grant, or holds another address for the name: reload the
+task's policy, or restart the task.  A target in a private range is marked
+only by what you wrote yourself — `shield.allow`, your own sets, the git
+upstream host — since a built-in set reaches public destinations only.  A
+`host:port` entry marks a target refused on that port and no other.
+
 The destinations:
 
 - **`--to task`** allows the target for this task alone: live while it runs,
   and — when it is stopped — recorded in the task's runtime overlay for its
   next start.  The grant stays with that task across restarts.
-- **`--to project`** adds the target to `shield.allow` (nothing is written when
-  the git upstream host, an enabled set or `shield.allow` already grants it).
+- **`--to project`** adds the target to `shield.allow`.  Nothing is written
+  when the git upstream host, one of your own enabled sets or `shield.allow`
+  already grants it.  A built-in set that names the target does not stand in
+  for the entry: it reaches public destinations only.
 - **`--to set:NAME`** enables a built-in egress set that names the target —
   built-in sets are read-only, so one that does not name it is refused — or
   adds the target to one of [your own sets](#egress-sets), creating the file
@@ -643,10 +748,20 @@ its next start, and also reaches the task it came from: live while that task
 runs (a break-glass through the kernel-timed t10 set, until its expiry), so you
 see the effect at once; a stopped one gets it at its next start, like every
 other task.  Other running tasks of the project are left alone until they
-restart.  A target held by the task's own runtime deny has that
+restart or are [reloaded](#reloading-the-policy-of-a-running-task).  A
+target held by the task's own runtime deny has that
 deny lifted too — live, or for the task's next start — since no project grant
-reaches past it.  Every result says what took effect now and what waits for a
-next start.
+reaches past it.  For a target in a private range the lift is all the
+[live allow](#live-allows-stop-at-the-security-tier) does: the grant is the
+project's, and the task takes it at its next start or policy reload.  A
+built-in set is the exception: it opens public addresses only, so a promotion
+to one opens no private address at any start, and the result says so and
+points at the project.  Every
+result says what took effect now and what waits for a
+next start or a policy reload.  A `--to task` promotion of a target in a
+private range lifts the task's own deny of it and grants nothing.  With no
+such deny it is refused, as every live allow of a private address is:
+promote it to the project if the host is yours.
 
 The review also **suggests egress sets**: a greedy cover of the targets nothing
 allows yet, by the sets the project does not enable — the set covering the most

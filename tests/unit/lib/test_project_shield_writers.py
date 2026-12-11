@@ -120,7 +120,6 @@ def test_allow_keeps_the_files_own_sequence_indentation() -> None:
     [
         pytest.param("FTP.mirror.example.org", "in shield.allow already", id="listed"),
         pytest.param(EGRESS_DOMAIN, "git upstream host", id="upstream"),
-        pytest.param("pypi.org", "enabled egress set 'python'", id="enabled-set"),
     ],
 )
 def test_allow_writes_nothing_for_a_host_granted_already(host: str, reason: str) -> None:
@@ -136,6 +135,15 @@ def test_allow_sees_a_user_set_as_granting() -> None:
         edit = add_project_shield_allow(_NAME, "artifactory.corp.example")
         assert not edit.changed and "'corp'" in edit.message
         assert path.read_text(encoding="utf-8") == _HEAD + "shield:\n  sets: [corp]\n"
+
+
+def test_allow_writes_a_host_that_only_a_built_in_set_names() -> None:
+    """A built-in set reaches public addresses only, so it does not stand in for the entry."""
+    with _project(_HAND_WRITTEN) as path:
+        edit = add_project_shield_allow(_NAME, "pypi.org")
+        assert edit.changed
+        assert edit.path == path
+        assert load_project(_NAME).shield_allow == ("ftp.mirror.example.org", "pypi.org")
 
 
 @pytest.mark.parametrize("host", ["*.example.org", "localhost", f"pypi.org:{HTTPS_PORT}", ""])
@@ -520,6 +528,45 @@ def test_override_takes_a_datetime_as_its_day() -> None:
             _NAME, "break.example.org", "vendor outage", datetime.combine(_FUTURE, time(12))
         )
         assert load_project(_NAME).shield_override[0].expires == _FUTURE
+
+
+def test_egress_set_users_counts_a_project_that_the_schema_refuses() -> None:
+    """A file that fails to load over another key still names its sets: the edit widens it too.
+
+    Such a project loads again when its file is mended, with the set as it
+    is then, so a note on who else uses the set must not leave it out.
+    """
+    refused = "shield:\n  sets: [corp]\n  on_task_restart: [not, a, word]\n"
+    with project_env(_HEAD + "shield:\n  sets: [corp]\n", project_name=_NAME) as env:
+        write_project(env.config_root, "refused", refused)
+        with pytest.raises(SystemExit, match="on_task_restart"):
+            load_project("refused")
+        users = egress_set_users()
+    assert users["corp"] == (_NAME, "refused")
+
+
+def test_egress_set_users_lists_a_project_once_for_a_set_it_names_twice() -> None:
+    """The file is read as written, and a set written twice is still one use of it."""
+    with project_env(_HEAD + "shield:\n  sets: [corp, python, corp]\n", project_name=_NAME):
+        users = egress_set_users()
+    assert users == {"corp": (_NAME,), "python": (_NAME,)}
+
+
+@pytest.mark.parametrize(
+    "shield",
+    [
+        pytest.param("shield:\n  sets: corp\n", id="a-scalar"),
+        pytest.param("shield:\n  sets: {corp: true}\n", id="a-mapping"),
+        pytest.param("shield: [corp]\n", id="no-section"),
+        pytest.param("shield:\n  sets: [[corp], 7]\n", id="no-names"),
+    ],
+)
+def test_egress_set_users_reads_no_set_where_the_file_gives_no_list_of_names(shield: str) -> None:
+    """Only a list of names is a list of sets: any other shape names none, and stops nobody."""
+    with project_env(_HEAD + "shield:\n  sets: [python]\n", project_name=_NAME) as env:
+        write_project(env.config_root, "odd", shield)
+        users = egress_set_users()
+    assert users == {"python": (_NAME,)}
 
 
 def test_egress_set_users_skips_a_project_whose_file_does_not_parse() -> None:

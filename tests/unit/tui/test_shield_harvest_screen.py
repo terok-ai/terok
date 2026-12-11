@@ -254,6 +254,17 @@ async def test_headings_are_not_rows_and_the_cursor_starts_on_one() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("engine")
+async def test_a_suggestion_says_when_the_set_reaches_the_projects_tasks() -> None:
+    """The first highlight is a suggestion: its detail names the start and the policy reload."""
+    app = _Host(_screen())
+    async with app.run_test() as pilot:
+        detail = _detail(await _loaded(pilot))
+
+    assert "every task gets the whole set from its next start or policy reload" in detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("engine")
 async def test_a_row_carries_its_tries_ports_and_status() -> None:
     """What separates a stray probe from a dependency, and what already grants it."""
     app = _Host(_screen())
@@ -306,14 +317,15 @@ async def test_the_detail_says_why_each_closed_destination_is_closed() -> None:
 async def test_the_detail_explains_why_an_already_granted_target_was_still_refused(
     engine: MagicMock,
 ) -> None:
-    """A grant that came after the task started applies from its next start."""
-    engine.return_value = _review(_candidate("refused.example.org", covered_by=_GRANT))
+    """The screen shows the engine's own note: why the refusal stands, and what applies the grant."""
+    granted = _candidate("refused.example.org", covered_by=_GRANT)
+    engine.return_value = _review(granted)
     app = _Host(_screen())
     async with app.run_test() as pilot:
         detail = _detail(await _loaded(pilot))
 
-    assert f"Already granted by {_GRANT}: granted after the task started" in detail
-    assert "it applies from its next start" in detail
+    assert granted.covered_note is not None
+    assert granted.covered_note in detail
 
 
 @pytest.mark.asyncio
@@ -576,7 +588,9 @@ async def test_a_result_is_announced_and_the_review_reloads_on_its_target(
 
     message, kwargs = app.notices[-1]
     assert message == "Added down.example.org to shield.allow"
-    assert kwargs["title"] == ("down.example.org → the project — applies at next start")
+    assert kwargs["title"] == (
+        "down.example.org → the project — applies at next start or policy reload"
+    )
     assert kwargs["severity"] == "information"
     assert engine.call_count == 2
     assert highlighted is not None and "down.example.org" in str(highlighted.prompt)
@@ -596,7 +610,7 @@ async def test_enabling_a_set_reloads_on_the_row_the_cursor_was_on(engine: Magic
         highlighted = screen.query_one("#harvest-list", OptionList).highlighted_option
 
     message, kwargs = app.notices[-1]
-    title = f"Egress set {_PYTHON.name} enabled — applies at next start"
+    title = f"Egress set {_PYTHON.name} enabled — applies at next start or policy reload"
     assert (message, kwargs["title"], kwargs["severity"]) == (title, title, "information")
     assert engine.call_count == 2
     assert highlighted is not None and "denied.example.org" in str(highlighted.prompt)
@@ -618,23 +632,23 @@ async def test_enabling_a_set_reloads_on_the_row_the_cursor_was_on(engine: Magic
         pytest.param(
             PromotionResult("a.example.org", REMEDY_PROJECT, live=True, next_start=True),
             "a.example.org → the project — live on this task now; applies to every "
-            "task at its next start",
+            "task at its next start or policy reload",
             id="project-live",
         ),
         pytest.param(
             PromotionResult("a.example.org", REMEDY_SET, set_name="corp", next_start=True),
-            "a.example.org → the egress set corp — applies at next start",
+            "a.example.org → the egress set corp — applies at next start or policy reload",
             id="user-set",
         ),
         pytest.param(
             PromotionResult(None, REMEDY_SET, set_name="python", next_start=True),
-            "Egress set python enabled — applies at next start",
+            "Egress set python enabled — applies at next start or policy reload",
             id="enabled-set",
         ),
         pytest.param(
             PromotionResult("a.example.org", REMEDY_OVERRIDE, live=True, next_start=True),
             "a.example.org → a break-glass override — live on this task now; "
-            "applies to every task at its next start",
+            "applies to every task at its next start or policy reload",
             id="override",
         ),
         pytest.param(

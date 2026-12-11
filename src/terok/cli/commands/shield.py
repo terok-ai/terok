@@ -8,10 +8,11 @@ Commands that need a container take positional ``project_name task_id``
 (same convention as ``terok task …``), which are resolved to a
 container name + task directory for the registry handler.
 
-Four subcommands are terok's own, registered by hand beside the registry's:
+Five subcommands are terok's own, registered by hand beside the registry's:
 ``install-hooks``; ``sets``, the egress-set chooser; ``promote``, which
-reviews a task's harvest and moves one target into policy; and ``export``,
-which writes a project's harvests as the JSON a user group gets sent.
+reviews a task's harvest and moves one target into policy; ``export``,
+which writes a project's harvests as the JSON a user group gets sent; and
+``reload``, which applies the project's current policy to a running task.
 """
 
 from __future__ import annotations
@@ -262,7 +263,7 @@ def _write_project_sets(project_name: str, selection: str) -> None:
     chosen = _parse_set_selection(selection)
     path = set_project_shield_sets(project_name, chosen)
     print(f"shield.sets for {project_name}: {describe_egress_sets(chosen)}\nWritten to {path}")
-    print("Tasks pick the new selection up at their next start or restart.")
+    print("Tasks pick the new selection up at their next start, restart or policy reload.")
 
 
 def _handle_sets(project_name: str | None, selection: str | None) -> None:
@@ -273,7 +274,8 @@ def _handle_sets(project_name: str | None, selection: str | None) -> None:
     their files and the projects naming them.  With a project: its
     ``shield.sets`` and the sets it grants (none when unset).  With
     ``--set``: replace the selection (``none`` → explicit empty list; user
-    sets by name) and remind that running containers pick it up on restart.
+    sets by name) and remind that running containers pick it up on a restart
+    or a policy reload.
     """
     if selection is not None and project_name is None:
         print("Error: --set requires a project name", file=sys.stderr)
@@ -498,12 +500,8 @@ def _print_candidate(review: EgressReview, candidate: EgressCandidate) -> None:
     from terok.lib.api.shield import REMEDY_TASK
 
     print(f"  {_describe_candidate(candidate)}")
-    if candidate.covered_by:
-        print(
-            f"    already granted by {candidate.covered_by}: granted since the task "
-            "started, it applies from the next start — or, on a DNS tier that "
-            "resolves names once, the name moved to an address the launch did not pin"
-        )
+    if (note := candidate.covered_note) is not None:
+        print(f"    {note}")
     for destination in candidate.destinations:
         flags = _destination_flags(candidate, destination)
         print(f"    {_promote_command(review, candidate.target, flags)}")
@@ -588,6 +586,22 @@ def _handle_export(args: argparse.Namespace) -> None:
     )
 
 
+def _handle_reload(project_name: str, task_id: str) -> None:
+    """Apply the project's current policy to the task, and say which posture it keeps."""
+    from terok.lib.api.shield import shield_reload_summary, task_shield_reload
+
+    task_id = resolve_task_id(project_name, task_id)
+    try:
+        posture = task_shield_reload(project_name, task_id)
+    except ExecError as exc:
+        print(f"Error: shield operation failed for task {task_id}: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print(shield_reload_summary(task_id, posture))
+
+
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Register the ``shield`` subcommand group from the registry."""
     p = subparsers.add_parser("shield", help="Manage egress firewall (terok-shield)")
@@ -647,6 +661,22 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     )
     _register_promote(sub)
     _register_export(sub)
+    _register_reload(sub)
+
+
+def _register_reload(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register ``reload`` — terok's own: the policy it applies is terok's to compose."""
+    from ._completers import add_project_name, add_task_id
+
+    reload_p = sub.add_parser(
+        "reload",
+        help=(
+            "Apply the project's current policy to a running task, without a restart; "
+            "the shield keeps its posture"
+        ),
+    )
+    add_project_name(reload_p, help="Project name")
+    add_task_id(reload_p, help="Task ID")
 
 
 def _register_promote(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -759,6 +789,10 @@ def dispatch(args: argparse.Namespace) -> bool:
 
     if cmd_name == "export":
         _handle_export(args)
+        return True
+
+    if cmd_name == "reload":
+        _handle_reload(args.project_name, args.task_id)
         return True
 
     cmd_lookup = {cmd.name: cmd for cmd in _resolved_commands() if not shield_standalone_only(cmd)}

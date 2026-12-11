@@ -95,11 +95,20 @@ TEST_NET_CIDR = "198.51.100.0/24"
 HTTPS_PORT = 443
 """The HTTPS port — where most harvested egress goes."""
 
+SSH_PORT = 22
+"""The SSH port — the one port of a LAN host a project allow typically holds."""
+
 ALT_HTTPS_PORT = 8443
 """A second TLS port, so a merged harvest entry has more than one port to join."""
 
 PRIVATE_LAN_IP = "192.168.10.20"
 """An RFC 1918 address standing in for a LAN host the shield refuses as private."""
+
+PRIVATE_LAN_CIDR = "192.168.10.0/24"
+"""The subnet ``PRIVATE_LAN_IP`` lies in — wholly inside private space, so a project allow pins it."""
+
+WIDER_THAN_PRIVATE_CIDR = "192.168.0.0/15"
+"""A range that takes ``PRIVATE_LAN_CIDR`` in and reaches past private space: no pin."""
 
 CLOUD_METADATA_IP = "169.254.169.254"
 """The cloud metadata address — inside the link-local hard-deny floor."""

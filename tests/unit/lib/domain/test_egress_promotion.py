@@ -32,9 +32,12 @@ from tests.testnet import (
     ALT_HTTPS_PORT,
     CLOUD_METADATA_IP,
     HTTPS_PORT,
+    PRIVATE_LAN_CIDR,
     PRIVATE_LAN_IP,
+    SSH_PORT,
     TEST_IP,
     TEST_UPSTREAM_URL,
+    WIDER_THAN_PRIVATE_CIDR,
 )
 
 from terok.lib.api.shield import (
@@ -52,6 +55,7 @@ from terok.lib.api.shield import (
     DnsTier,
     HarvestEntry,
     HarvestReport,
+    PrivateRangeRefusal,
     PromotionRefused,
     SecurityTierRefusal,
     export_egress,
@@ -62,6 +66,7 @@ from terok.lib.api.shield import (
 from terok.lib.core.config import egress_sets_dir
 from terok.lib.core.projects import load_project
 from terok.lib.orchestration.tasks import container_name
+from terok.lib.util.net import git_remote_host
 
 _ENGINE = "terok.lib.domain.egress_promotion"
 _NAME = "proj-promote"
@@ -73,6 +78,8 @@ _FIRST = "2026-10-01T10:00:00+00:00"
 _LAST = "2026-10-02T11:00:00+00:00"
 _HOST = "svc.example.org"
 """A host no egress set names and the project does not allow."""
+_LAN_HOST = "buildbox.lan.example"
+"""A name on the operator's own network: it answers with ``PRIVATE_LAN_IP``."""
 _USER_SET = "team-mirrors"
 _REASON = "vendor outage, direct debugging"
 _UNTIL = date.today() + timedelta(days=7)
@@ -232,6 +239,18 @@ def test_a_refusal_names_the_route_that_is_open(standing: str, words: str) -> No
         with pytest.raises(PromotionRefused, match=words.replace("+", r"\+")):
             promote_egress(_NAME, _TASK, _HOST, REMEDY_SET, set_name=_USER_SET)
         task.manager.allow.assert_not_called()
+
+
+def test_a_private_range_refusal_points_at_shield_allow() -> None:
+    """A host on the operator's network is kept by a hand-written entry; the review says so."""
+    with _task([_entry(PRIVATE_LAN_IP, standing="private")]) as task:
+        before = task.path.read_text(encoding="utf-8")
+        with pytest.raises(PromotionRefused, match=r"write it into the project's shield\.allow"):
+            promote_egress(_NAME, _TASK, PRIVATE_LAN_IP, REMEDY_PROJECT)
+        assert task.path.read_text(encoding="utf-8") == before
+
+    assert "write it into shield.allow" in tier_heading(TIER_PRIVATE)
+    assert "shield.allow" not in tier_heading(TIER_SECURITY)
 
 
 def test_an_override_is_refused_for_what_nothing_but_the_allowlist_refuses() -> None:
@@ -416,6 +435,107 @@ def test_an_enabled_set_is_not_suggested_and_marks_what_it_grants() -> None:
     assert review.candidate("crates.io").covered_by is None  # type: ignore[union-attr]
 
 
+def _marked(allow: Sequence[str], entry: HarvestEntry, **task: object) -> str | None:
+    """What the review says already grants *entry*'s target when ``shield.allow`` holds *allow*."""
+    listed = ", ".join(f'"{host}"' for host in allow)
+    with _task([entry], yml=_YML + f"shield:\n  allow: [{listed}]\n", **task):  # type: ignore[arg-type]
+        (candidate,) = review_egress(_NAME, _TASK).candidates
+    return candidate.covered_by
+
+
+@pytest.mark.parametrize(
+    ("allow", "target"),
+    [
+        pytest.param(_LAN_HOST, _LAN_HOST, id="name"),
+        pytest.param(f"{_LAN_HOST}:{SSH_PORT}", _LAN_HOST, id="name-with-its-port"),
+        pytest.param(PRIVATE_LAN_IP, PRIVATE_LAN_IP, id="address"),
+        pytest.param(f"{PRIVATE_LAN_IP}:{SSH_PORT}", PRIVATE_LAN_IP, id="address-with-its-port"),
+        pytest.param(PRIVATE_LAN_CIDR, PRIVATE_LAN_IP, id="subnet"),
+    ],
+)
+def test_your_own_allow_marks_the_private_target_it_names(allow: str, target: str) -> None:
+    """Shield pins what the operator wrote, so the entry reaches the LAN host: the
+    refusal is a policy the task has not loaded yet, not a missing grant."""
+    refused = _entry(target, standing="private", ports=(SSH_PORT,))
+    assert _marked([allow], refused) == "shield.allow"
+
+
+@pytest.mark.parametrize("standing", ["allowlist", "private"])
+@pytest.mark.parametrize(
+    ("held", "refused_on", "marked"),
+    [
+        pytest.param((SSH_PORT,), (SSH_PORT,), True, id="the-port-it-holds"),
+        pytest.param((SSH_PORT,), (SSH_PORT, HTTPS_PORT), False, id="one-port-more"),
+        pytest.param((SSH_PORT,), (HTTPS_PORT,), False, id="another-port"),
+        pytest.param((SSH_PORT, HTTPS_PORT), (SSH_PORT, HTTPS_PORT), True, id="two-entries"),
+        pytest.param((SSH_PORT,), (), False, id="no-port-recorded"),
+    ],
+)
+def test_a_port_entry_marks_a_target_only_on_the_ports_it_opens(
+    standing: str, held: tuple[int, ...], refused_on: tuple[int, ...], marked: bool
+) -> None:
+    """``host:port`` opens that port alone, so a refusal on any other port is a real gap."""
+    allow = [f"{_LAN_HOST}:{port}" for port in held]
+    refused = _entry(_LAN_HOST, standing=standing, ports=refused_on)
+    assert _marked(allow, refused) == ("shield.allow" if marked else None)
+
+
+def test_a_range_wider_than_private_space_marks_no_private_target() -> None:
+    """Shield pins a range only when all of it is private; the rest of this one is an
+    ordinary allow, and the private-range reject keeps refusing the LAN host."""
+    refused = _entry(PRIVATE_LAN_IP, standing="private")
+    assert _marked([WIDER_THAN_PRIVATE_CIDR], refused) is None
+
+
+@pytest.mark.parametrize(
+    ("allow", "refused"),
+    [
+        pytest.param(
+            "lan.example", _entry(_LAN_HOST, standing="private"), id="private-under-a-parent"
+        ),
+        pytest.param(
+            f"lan.example:{HTTPS_PORT}", _entry(_LAN_HOST), id="public-under-a-port-entry"
+        ),
+    ],
+)
+def test_a_pin_and_a_port_entry_cover_no_subdomain(allow: str, refused: HarvestEntry) -> None:
+    """Shield resolves both once and accepts the addresses exactly — even on the live
+    tier, where a plain listed domain admits its subdomains."""
+    assert _marked([allow], refused, tier=DnsTier.DNSMASQ_LIVE) is None
+
+
+def test_only_what_the_operator_wrote_marks_a_private_target() -> None:
+    """The git upstream host and the operator's own set are pinned; a built-in set
+    reaches public destinations only, so it grants a private answer nothing."""
+    git_host = str(git_remote_host(TEST_UPSTREAM_URL))
+    _write_user_set(_USER_SET, f"{_LAN_HOST}\n")
+    entries = [
+        _entry(git_host, standing="private"),
+        _entry(_LAN_HOST, standing="private"),
+        _entry("pypi.org", standing="private"),
+    ]
+    with _task(entries, yml=_YML + f"shield:\n  sets: [python, {_USER_SET}]\n"):
+        review = review_egress(_NAME, _TASK)
+    marks = {candidate.target: candidate.covered_by for candidate in review.candidates}
+    assert marks == {
+        git_host: "the git upstream host",
+        _LAN_HOST: f"the egress set {_USER_SET!r}",
+        "pypi.org": None,
+    }
+
+
+def test_the_covered_note_names_the_grant_and_what_applies_it() -> None:
+    """One wording for every surface: the grant, why the refusal stands, the remedy."""
+    refused = [_entry("granted.example.org"), _entry("crates.io")]
+    with _task(refused, yml=_YML + "shield:\n  allow: [granted.example.org]\n"):
+        review = review_egress(_NAME, _TASK)
+    note = review.candidate("granted.example.org").covered_note  # type: ignore[union-attr]
+    assert note is not None
+    assert note.startswith("Already granted by shield.allow: ")
+    assert "Reload the task's shield policy, or restart the task." in note
+    assert review.candidate("crates.io").covered_note is None  # type: ignore[union-attr]
+
+
 def test_only_an_override_covers_a_security_tier_target() -> None:
     """An allow sits below the security tier, so it grants a vault host nothing."""
     yml = _YML + (
@@ -513,6 +633,49 @@ def test_a_security_tier_refusal_from_the_shield_points_at_break_glass() -> None
             promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
 
 
+def test_a_private_range_refusal_from_the_shield_points_at_the_project() -> None:
+    """A name that came to answer with a private address: no allow on one task opens it."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        with pytest.raises(PromotionRefused, match="promote it to the project") as refused:
+            promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+        assert task.path.read_text(encoding="utf-8") == _YML
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in str(refused.value)
+    assert "policy reload" in str(refused.value)
+
+
+def test_a_private_range_refusal_under_the_tasks_own_deny_points_at_the_project_too() -> None:
+    """Shield refuses only when it found no deny of the target to lift: the review was older."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        with pytest.raises(PromotionRefused, match="promote it to the project") as refused:
+            promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("live", "when"),
+    [
+        pytest.param(True, "now", id="running"),
+        pytest.param(False, "from its next start", id="stopped"),
+    ],
+)
+def test_a_task_promotion_lifts_the_tasks_own_deny_of_a_private_target_and_grants_nothing(
+    live: bool, when: str
+) -> None:
+    """Shield lifts the deny and grants nothing: the result says both, and what opens the target."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, live=live, lifted=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_TASK)
+        assert task.path.read_text(encoding="utf-8") == _YML
+    assert result.notes == (f"Lifted task {_NAME}/{_TASK}'s own runtime deny of {_HOST} {when}",)
+    (warning,) = result.warnings
+    assert "The allow itself opened nothing" in warning
+    assert "promote it to the project" in warning
+    assert (result.live, result.next_start, result.failed) == (live, not live, False)
+
+
 def test_the_kill_switch_refusal_propagates() -> None:
     """A disabled shield opens nothing, and says so — it is no promotion refusal."""
     with _task([_entry(_HOST)]) as task:
@@ -575,6 +738,19 @@ def test_a_project_promotion_of_a_granted_host_writes_nothing_but_still_applies(
     assert "nothing written" in result.message
 
 
+def test_a_project_promotion_writes_a_host_that_only_a_built_in_set_names() -> None:
+    """A built-in set opens public addresses only.  Without the project's own entry, no start
+    or reload brings the grant of a host that resolves into a private range."""
+    yml = _YML + "shield:\n  sets: [python]\n"
+    with _task([_entry("pypi.org", standing="operator-deny")], yml=yml) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == ("pypi.org",)
+    assert result.paths == (task.path,)
+    assert "it picks the grant up at its next start or policy reload" in result.message
+
+
 # ── Destination: an egress set ─────────────────────────────────────────
 
 
@@ -583,6 +759,84 @@ def test_a_built_in_set_naming_the_target_is_enabled() -> None:
         result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
         assert load_project(_NAME).shield_sets == ("python",)
     assert result.set_name == "python" and result.live
+
+
+def test_a_built_in_set_promotion_names_the_limit_of_a_built_in_set() -> None:
+    """Every task gets the host at a public address, and the result says that this is all."""
+    with _task([_entry("pypi.org")]):
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert (
+        f"Every task of {_NAME} gets it from its next start or policy reload, at a public "
+        "address: a built-in set opens public addresses only."
+    ) in result.notes
+
+
+@pytest.mark.parametrize("target", ["pypi.org", None], ids=["one-target", "what-it-covers"])
+def test_a_built_in_set_promises_no_grant_of_a_target_in_a_private_range(
+    target: str | None,
+) -> None:
+    """A built-in set opens no private address, so no start or reload brings the grant in.
+
+    The result says so, and names the promotion that opens the host there.
+    """
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal("pypi.org", address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, target, REMEDY_SET, set_name="python")
+    (warning,) = result.warnings
+    assert f"pypi.org resolves to {PRIVATE_LAN_IP}" in warning
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+    assert "promote it to the project" in warning
+    assert "picks it up" not in result.message
+
+
+def test_a_built_in_set_promises_no_grant_where_the_allow_only_lifted_a_deny() -> None:
+    """Shield lifts the task's own deny of a private target and grants nothing.
+
+    Under a project allow the grant then comes at the next start.  Under a
+    built-in set it never comes, and the result does not promise it.
+    """
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert f"Lifted task {_NAME}/{_TASK}'s own deny of pypi.org now." in result.notes
+    (warning,) = result.warnings
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+    assert "picks the grant up" not in result.message
+
+
+def test_a_built_in_set_promises_no_grant_where_a_stopped_task_only_had_a_deny_lifted() -> None:
+    """The lift waits for the next start, and the warning that the grant never comes stays."""
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target="pypi.org", live=False, lifted=True)
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    assert (
+        f"Lifted task {_NAME}/{_TASK}'s own deny of pypi.org from its next start." in result.notes
+    )
+    (warning,) = result.warnings
+    assert f"The grant does not reach task {_NAME}/{_TASK}" in warning
+    assert "no start or policy reload opens pypi.org at a private address" in warning
+
+
+def test_a_built_in_set_brings_the_grant_that_failed_live_for_another_reason() -> None:
+    """Only a private range is out of reach of a built-in set: another failure waits for a start."""
+    with _task([_entry("pypi.org")]) as task:
+        task.manager.allow.side_effect = RuntimeError("nft is unavailable")
+        result = promote_egress(_NAME, _TASK, "pypi.org", REMEDY_SET, set_name="python")
+    (warning,) = result.warnings
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "private address" not in warning
+
+
+def test_your_own_set_brings_the_grant_of_a_private_target_at_a_start_or_a_reload() -> None:
+    """A set that the operator wrote reaches a private address, as the project's allow does."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_SET, set_name=_USER_SET)
+    (warning,) = result.warnings
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "built-in" not in result.message
 
 
 def test_a_built_in_set_that_does_not_name_the_target_is_refused() -> None:
@@ -914,6 +1168,136 @@ def test_a_project_promotion_the_security_tier_refuses_live_still_holds_in_the_f
         result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
         assert load_project(_NAME).shield_allow == (_HOST,)
     assert result.severity == "warning"
+
+
+def test_a_project_promotion_a_private_address_refuses_live_still_holds_in_the_file() -> None:
+    """The project allow is what opens a private address: the grant stands, and a
+    reload of the task's policy brings it in."""
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "warning"
+    assert not result.live
+    (warning,) = result.warnings
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
+    assert "its next start or policy reload" in warning
+
+
+def test_a_project_promotion_lifts_the_tasks_own_deny_of_a_private_address() -> None:
+    """Shield lifts the deny and grants nothing live: the grant is the project's, and the
+    result says when the task takes it."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, live=True, lifted=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "information"
+    assert not result.live
+    assert result.next_start
+    assert (
+        f"Lifted task {_NAME}/{_TASK}'s own deny of {_HOST} now; it picks the grant up at its "
+        "next start or policy reload."
+    ) in result.notes
+    assert "took none of" not in result.message
+
+
+def test_a_private_range_refusal_on_the_lift_path_says_no_deny_is_left() -> None:
+    """Shield refuses a private target only when no deny of it is left to lift, so the
+    project's grant reaches the task at its next start or policy reload."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = PrivateRangeRefusal(_HOST, address=PRIVATE_LAN_IP)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+        assert load_project(_NAME).shield_allow == (_HOST,)
+    assert result.severity == "warning"
+    assert not result.live
+    (warning,) = result.warnings
+    assert f"{_HOST} resolves to {PRIVATE_LAN_IP}" in warning
+    assert "it picks it up at its next start or policy reload" in warning
+    assert "may still stand" not in warning
+
+
+def test_a_live_allow_that_failed_says_the_deny_may_still_stand_and_what_lifts_it() -> None:
+    """Shield can fail once the deny is lifted, when dnsmasq does not reload: the result claims
+    neither state.  While the deny stands no start or reload brings the grant in, and an allow
+    for the task lifts it."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = RuntimeError("podman gone")
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "podman gone" in warning
+    assert f"its own runtime deny of {_HOST} may still stand, and while it does, no" in warning
+    assert f"runtime deny of {_HOST} stands" not in warning
+    assert f"promote {_HOST} to the task to lift the deny" in warning
+    assert "picks it up" not in warning
+    assert "break-glass" not in warning
+
+
+def test_a_lift_that_took_no_address_names_the_deny_too() -> None:
+    """Shield records the allow only for an address the ruleset took: the deny stands."""
+    with _task([_entry(_HOST, standing="operator-deny")]) as task:
+        task.manager.allow.side_effect = None
+        task.manager.allow.return_value = AllowResult(target=_HOST, ips=(), live=True)
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "took none of" in warning
+    assert f"while its own runtime deny of {_HOST} stands, no" in warning
+    assert f"promote {_HOST} to the task to lift the deny" in warning
+    assert "picks the grant up" not in warning
+
+
+@pytest.mark.parametrize("destination", [REMEDY_PROJECT, REMEDY_SET, REMEDY_OVERRIDE])
+def test_a_project_wide_grant_names_the_reload_that_brings_it_to_running_tasks(
+    destination: str,
+) -> None:
+    """A task of the project that runs takes the grant at a policy reload, not only at a start."""
+    standing = "security" if destination == REMEDY_OVERRIDE else "allowlist"
+    with _task([_entry(_HOST, standing=standing)]):
+        result = promote_egress(
+            _NAME, _TASK, _HOST, destination, **_destination_kwargs(destination)
+        )  # type: ignore[arg-type]
+    assert f"Every task of {_NAME} gets it from its next start or policy reload" in result.message
+
+
+def test_a_set_enabled_for_what_it_covers_names_the_reload() -> None:
+    with _task([_entry("pypi.org")]):
+        result = promote_egress(_NAME, _TASK, None, REMEDY_SET, set_name="python")
+    assert "gets the set from its next start or policy reload" in result.message
+
+
+def test_a_widened_set_names_the_reload_for_its_other_projects() -> None:
+    """The set's other projects run tasks too: those take the new host at a reload."""
+    other = "proj-other"
+    with _task([_entry(_HOST)]) as task:
+        _write_user_set(_USER_SET, "pypi.org\n")
+        write_project(
+            task.env.config_root,
+            other,
+            f"project:\n  name: {other}\nshield:\n  sets: [{_USER_SET}]\n",
+        )
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_SET, set_name=_USER_SET)
+    assert f"get {_HOST} from their next start or policy reload as well" in result.message
+
+
+def test_a_live_grant_that_took_no_address_waits_for_a_start_or_a_reload() -> None:
+    with _task([_entry(_HOST)]) as task:
+        task.manager.allow.side_effect = lambda _container, target: AllowResult(
+            target=target, ips=(), live=True
+        )
+        result = promote_egress(_NAME, _TASK, _HOST, REMEDY_PROJECT)
+    (warning,) = result.warnings
+    assert "picks the grant up at its next start or policy reload" in warning
+
+
+def test_an_override_the_running_task_cannot_open_waits_for_a_start_or_a_reload() -> None:
+    vault_host = "api.vendor.example"
+    with _task([_entry(vault_host, standing="security")]) as task:
+        task.manager.override.side_effect = RuntimeError("shield is disabled")
+        result = promote_egress(
+            _NAME, _TASK, vault_host, REMEDY_OVERRIDE, reason=_REASON, expires=_UNTIL
+        )
+    (warning,) = result.warnings
+    assert "reaches it at its next start or policy reload" in warning
 
 
 def test_a_live_project_grant_that_took_no_address_warns() -> None:

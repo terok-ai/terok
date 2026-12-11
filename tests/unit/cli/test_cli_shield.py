@@ -387,6 +387,18 @@ def test_dispatch_sets_writes_selection() -> None:
     writer.assert_called_once_with("proj", ("python", "git-hosting"))
 
 
+def test_dispatch_sets_says_what_brings_the_selection_to_a_task(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A running task takes the new selection at a restart or a policy reload."""
+    args = argparse.Namespace(
+        cmd="shield", shield_cmd="sets", project_name="proj", sets_selection="python"
+    )
+    with patch("terok.lib.api.set_project_shield_sets"):
+        assert dispatch(args)
+    assert "next start, restart or policy reload" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("token", "expected"),
     [
@@ -606,6 +618,65 @@ def test_dispatch_runtime_error_prints_message(
 
     assert exc_info.value.code == 1
     assert "No IPs allowed" in err.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("posture", "words"),
+    [
+        pytest.param(ShieldState.UP, "the shield stays up", id="running"),
+        pytest.param(ShieldState.OFFLINE, "its next start applies the policy", id="stopped"),
+    ],
+)
+def test_dispatch_reload_applies_the_policy_and_says_what_it_came_to(
+    shield_parser: argparse.ArgumentParser, posture: ShieldState, words: str
+) -> None:
+    """``shield reload <project> <task>`` reloads that task and prints the library's summary."""
+    args = shield_parser.parse_args(["shield", "reload", "proj", "1"])
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", return_value=posture) as reload,
+        patch("sys.stdout", new_callable=StringIO) as out,
+    ):
+        assert dispatch(args)
+
+    reload.assert_called_once_with("proj", "1")
+    assert "task 1" in out.getvalue().lower()
+    assert words in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        pytest.param(RuntimeError("shield is disabled"), id="runtime"),
+        pytest.param(ValueError("a port is enforced on one host"), id="policy-entry"),
+    ],
+)
+def test_dispatch_reload_reports_a_refusal_and_exits_nonzero(refusal: Exception) -> None:
+    """A refusal is one ``Error:`` line on stderr, like every other shield verb's."""
+    args = argparse.Namespace(cmd="shield", shield_cmd="reload", project_name="proj", task_id="1")
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", side_effect=refusal),
+        patch("sys.stderr", new_callable=StringIO) as err,
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        dispatch(args)
+
+    assert exc_info.value.code == 1
+    assert err.getvalue() == f"Error: {refusal}\n"
+
+
+def test_dispatch_reload_reports_a_command_that_failed_in_the_rebuild() -> None:
+    """An nft failure is an ``ExecError``, no ``RuntimeError``: one line all the same, no traceback."""
+    args = argparse.Namespace(cmd="shield", shield_cmd="reload", project_name="proj", task_id="1")
+    failure = ExecError(["nft", "-f", "-"], 1, "Error: No such file or directory")
+    with (
+        patch("terok.lib.api.shield.task_shield_reload", side_effect=failure),
+        patch("sys.stderr", new_callable=StringIO) as err,
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        dispatch(args)
+
+    assert exc_info.value.code == 1
+    assert err.getvalue() == f"Error: shield operation failed for task 1: {failure}\n"
 
 
 @patch("terok.lib.integrations.sandbox.ShieldHooks.install")

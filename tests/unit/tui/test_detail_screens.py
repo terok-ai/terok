@@ -799,6 +799,8 @@ class TestTaskScreenKeyBinding:
             pytest.param("d", True, "shield_down", None, None, id="lower-d"),
             pytest.param("D", True, "shield_disengaged", None, None, id="shift-d"),
             pytest.param("s", True, "shield_up", None, None, id="lower-s"),
+            pytest.param("p", True, "shield_reload", None, None, id="lower-p-reload"),
+            pytest.param("e", True, "shield_rules", None, None, id="lower-e-rules"),
             pytest.param("escape", False, None, None, None, id="escape"),
             pytest.param("q", False, None, None, None, id="q"),
             pytest.param("f", True, "follow_logs", "run", None, id="follow-unattended"),
@@ -822,7 +824,7 @@ class TestTaskScreenKeyBinding:
         elif should_stop is False:
             event.stop.assert_not_called()
 
-    @pytest.mark.parametrize("key", ["H", "d", "D", "s", "f", "i", "v"])
+    @pytest.mark.parametrize("key", ["H", "d", "D", "s", "f", "i", "v", "p", "e"])
     def test_task_only_keys_are_blocked_without_tasks(self, key: str) -> None:
         screen = make_task_screen(has_tasks=False)
         event = make_key_event(key)
@@ -1135,6 +1137,22 @@ class TestTaskMenuShieldOptions:
         assert labels["shield_harvest"] == (
             "shield \\[h]arvest and promote (what this task reached for)"
         )
+
+    def test_task_menu_offers_the_policy_reload_and_the_rules_in_force(self) -> None:
+        """The reload says it needs no restart and keeps the posture; the rules say what they show."""
+        screen = make_task_screen(has_tasks=True, mode="cli")
+        option_list = next(
+            w for w in screen.compose() if w._stub_kwargs.get("id") == "actions-list"
+        )
+        labels = {
+            opt._stub_kwargs.get("id"): opt._stub_args[0]
+            for opt in option_list._stub_args
+            if opt is not None
+        }
+        assert labels["shield_reload"] == (
+            "shield reload \\[p]olicy (apply project.yml now, keep the posture)"
+        )
+        assert labels["shield_rules"] == "shield rul\\[e]s (the nft ruleset in force)"
 
 
 class TestActionDispatch:

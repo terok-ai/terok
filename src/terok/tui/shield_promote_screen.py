@@ -171,13 +171,13 @@ def destination_hint(
     if destination == REMEDY_PROJECT:
         return (
             f"Add it to shield.allow in {project}'s project.yml: every task of {project} gets "
-            f"it from its next start{now}{lifts}."
+            f"it from its next start or policy reload{now}{lifts}."
         )
     if destination == REMEDY_SET:
         return (
             "Enable a built-in egress set that names it, or add it to one of your own sets "
             f"(created when new) and enable that: every task of {project} gets it from its next "
-            f"start{now}{lifts}."
+            f"start or policy reload{now}{lifts}."
         )
     vault = (
         "  Agents keep relaying keys through the vault; the override only adds the direct route."
@@ -186,7 +186,8 @@ def destination_hint(
     )
     return (
         "Break glass: a shield.override above the security tier, with a reason and an expiry — "
-        f"every task of {project} from its next start{now}, until the end of the expiry day.{vault}"
+        f"every task of {project} from its next start or policy reload{now}, until the end of "
+        f"the expiry day.{vault}"
     )
 
 
@@ -202,7 +203,7 @@ def _break_glass_message(
     )
     lines = [
         f"Open {candidate.target} above the security tier for every task of {project}, from "
-        f"its next start{now}, until the end of {until} (host local time).",
+        f"its next start or policy reload{now}, until the end of {until} (host local time).",
         "",
         f"Reason: {request.reason}",
     ]
@@ -213,7 +214,12 @@ def _break_glass_message(
             "which relays their keys.  They still will: the override adds a direct route past it.",
         ]
     elif candidate.tier == TIER_PRIVATE:
-        lines += ["", "It is in a private network range: the override opens every port on it."]
+        lines += [
+            "",
+            "It is in a private network range: the override opens every port on it.  To keep "
+            "the host, or to hold it to one port, write it into shield.allow instead "
+            "(host or host:port).",
+        ]
     lines += [
         "",
         "The override is written to project.yml with its reason and expiry.",
