@@ -64,6 +64,21 @@ class TestDescribePendingOp:
         assert "upstream rewrote history" in line
         assert "would discard 3 gate-local commit(s)" in line
 
+    def test_diverged_names_both_sides_moving(self) -> None:
+        line = describe_pending_op(
+            _op(
+                kind="force_update",
+                reason="diverged",
+                upstream_sha="b" * 40,
+                lossless=False,
+                gate_only_commits=2,
+            )
+        )
+        assert line == (
+            "force-update feat/x (both the gate and upstream moved;"
+            " would discard 2 gate-local commit(s))"
+        )
+
     def test_unknown_provenance_is_honest_about_uncertainty(self) -> None:
         line = describe_pending_op(
             _op(
