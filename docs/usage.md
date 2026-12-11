@@ -317,9 +317,11 @@ force-pushes or deletes a branch through the gate.  Either way the
 old tip lands under `refs/terok/backup/<branch>/…`.  Two exceptions:
 with `gate.backups.enabled: false`, confirmed sync changes take no
 backup (the hook still backs up agent pushes); and the hook runs after
-git accepted the push, so a backup it cannot write only warns.  The
-gate's reflog is the last resort in both cases.  Inspect and recover
-with:
+git accepted the push, so a backup it cannot write only warns, naming
+the old tip.  The gate's reflog is the last resort in both cases, but
+only for a branch that still exists: git deletes a branch's reflog
+together with the branch, so the reflog cannot bring back a deleted
+branch that has no backup.  Inspect and recover with:
 
 ```bash
 terok project gate-backups myproj                 # list saved tips
@@ -338,7 +340,8 @@ available in the TUI from the project screen (`B`).
 
 Backups expire automatically after 30 days (checked during sync), behind
 which the gate's always-on reflog (`gc.reflogExpire`, 90 days) is the
-unnamed last resort.  Configure per project:
+unnamed last resort for the branches that still exist.  Configure per
+project:
 
 ```yaml
 gate:
