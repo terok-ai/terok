@@ -2925,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a2.dev554+g4d4a2a70c"
-source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fgate-sync-followups#4d4a2a70c22a70827c697445d66f7bbb4ce5df47" }
+version = "0.5.2a2.dev555+g78bc6e13e"
+source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fgate-sync-followups#78bc6e13ee0b2695dc09e9c1ee2189529072f8fd" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2941,8 +2941,8 @@ dependencies = [
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a2.dev573+gd6a3ac79b"
-source = { git = "https://github.com/sliwowitz/terok-sandbox?rev=fix%2Fgate-sync-followups#d6a3ac79b4a91fab6f154bc8a4ae53798bf8798c" }
+version = "0.7.2a2.dev574+g1b0c027f4"
+source = { git = "https://github.com/sliwowitz/terok-sandbox?rev=fix%2Fgate-sync-followups#1b0c027f47f96fb0eff207922af073f8050f74fd" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
