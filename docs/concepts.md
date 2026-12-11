@@ -252,20 +252,35 @@ graph LR
 
 ```
 
-- Container has no SSH keys (by default)
-- Agent can only push to the gate
+- `origin` points to the gate, so the agent's pushes land there
 - Human reviews changes before promoting to upstream
-- Network egress blocked by the shield (deny-all default)
+- The container is served the SSH keys of the project's vault scope —
+  the keys the gate syncs with — and can use them on the upstream too
+- Forge logins stored in the vault (`gh`, `glab`) are brokered to the
+  container as well, and the forge API can write commits and branches
+  without git
+- The shield does not keep the agent from the upstream: the upstream
+  host is on every project's allowlist, and a new task's shield starts
+  down unless `shield.down_on_task_run` is `false`
 
-**Use when:** you want human review of every change, or when working
-with sensitive codebases.
+**Use when:** you want the agents' work staged on the gate for review
+before you publish it.
+
+!!! warning "A gatekeeping task can still reach the upstream"
+
+    A task that holds a credential with write access to the upstream
+    can change it past the gate: an SSH key that may push, or a forge
+    token the vault brokers (a `gh` or `glab` login with write scope).
+    Only a project whose tasks hold no such credential keeps them from
+    changing the upstream — see
+    [SSH Keys and Who Knows What](#ssh-keys-and-who-knows-what).
 
 ### Gatekeeping options
 
 | Option | Effect |
 |--------|--------|
-| SSH key registered via `ssh-init` | Vault SSH signer available in gatekeeping. Useful for private submodules. **Risk:** if the key has write access to upstream, the agent could bypass the gate. |
-| `gatekeeping.expose_external_remote: true` | Add upstream as a read-only `external` remote. The agent can pull from upstream but `origin` still points to the gate. |
+| SSH key registered via `ssh-init` | The gate syncs with the key, and the vault signer serves it to every task of the project — private submodules need that. **Risk:** the task can use the key on the upstream too; with write access, the agent can push past the gate. |
+| `gatekeeping.expose_external_remote: true` | Add the upstream as an `external` remote; `origin` still points to the gate. The remote is the project's `upstream_url` as written, so credentials embedded in that URL reach the task with it. Otherwise the remote grants no access of its own: the task fetches from it, or pushes to it, with whatever credentials it holds. |
 | `gatekeeping.auto_sync` | Automatically update the gate when upstream changes are detected. |
 
 ### Mode combinations at a glance
@@ -281,11 +296,11 @@ with sensitive codebases.
 
     | Configuration | Pathway | Notes |
     |:---|:---|:---|
-    | **default** | `Upstream ←SSH→ Gate ←HTTP→ Task` | Task cannot reach upstream |
+    | **no key in the vault** (the gate syncs over HTTPS, or with your own agent via `ssh.use_personal`, and the project's vault scope holds no SSH key) | `Upstream ←SSH→ Gate ←HTTP→ Task` | Task gets no SSH key; a brokered `gh` or `glab` login still reaches the forge API, and the network reaches upstream |
     | | `Gate —human→ Upstream` | Promotion is manual |
     | **+ external remote** | `Upstream ←SSH→ Gate ←HTTP→ Task` | `origin` still points to gate |
-    | | `Task —fetch→ Upstream` | Read-only upstream visibility |
-    | **+ SSH key** | `Upstream ←SSH→ Gate ←HTTP→ Task` | `origin` still points to gate |
+    | | `Task —fetch→ Upstream` | The remote grants no access of its own, unless `upstream_url` embeds credentials |
+    | **+ SSH key** (the gate syncs with it) | `Upstream ←SSH→ Gate ←HTTP→ Task` | `origin` still points to gate |
     | | `Task —SSH signer→ Upstream` | **Risk:** if key has push access, agent can bypass gate |
 
 ---
@@ -319,6 +334,7 @@ graph TB
     SSH -- "used by gate sync" --> GATE
     GATE -- "SSH" --> UPSTREAM
     PROXY -. "signs via TCP" .-> AGENT_ON
+    PROXY -. "signs via TCP" .-> AGENT_GK
     AGENT_ON -- "push via SSH" --> UPSTREAM
     AGENT_GK -- "push via HTTP" --> GATE
 
@@ -327,13 +343,21 @@ graph TB
 | Mode | Container has SSH access? | Agent can reach upstream? |
 |------|----------------------|--------------------------|
 | **Online** | Yes — via vault SSH signer | Yes — push via SSH |
-| **Gatekeeping** | No (default) | No — push only to gate via HTTP |
-| **Gatekeeping + SSH key** | Yes — via vault SSH signer (opt-in) | Potentially — depends on key permissions |
+| **Gatekeeping, no key in the vault** | No | Over the network, yes — over git it reads a public upstream at most, unless an exposed `external` remote carries credentials embedded in `upstream_url`; a brokered `gh` or `glab` login with write scope still changes the upstream through the forge API |
+| **Gatekeeping + SSH key** | Yes — via vault SSH signer | Yes — wherever the key reaches, push included if the key may push |
 
-The gate itself always has access to the SSH key (it needs it to sync with
-upstream). The key question is whether the **container** also has SSH signer
-access. Private keys never enter the container — the vault signs on behalf
-of the container.
+The gate needs a key to sync with an SSH upstream. The key question is
+whether the **container** also has SSH signer access — and it does whenever
+the project's vault scope holds a key: the gate and the tasks share the
+scope, so the key the gate syncs with is served to every task, in either
+mode. To keep that key out of the tasks, let the gate sync with your own
+SSH agent (`ssh.use_personal: true`) and keep keys that reach the upstream
+out of the project's vault scope.
+
+Private keys never enter the container — the vault signs on behalf of the
+container, for any server the container reaches. A signature names neither
+the host nor the repository, so the vault cannot restrict a key to some
+repositories: whatever the key opens, the task opens.
 
 ---
 
@@ -406,7 +430,7 @@ graph TB
     end
 
     subgraph L2 ["Layer 2: Git Gate"]
-        GATE2["Push destination control<br/>Human review checkpoint<br/>Per-task auth tokens"]
+        GATE2["origin points to the gate<br/>Human review checkpoint<br/>Per-task auth tokens"]
     end
 
     subgraph L3 ["Layer 3: Shield"]
@@ -414,7 +438,7 @@ graph TB
     end
 
     subgraph L4 ["Layer 4: Credential Scoping"]
-        CRED["Per-project SSH keys<br/>No SSH in gatekeeping (default)<br/>Deploy key permissions"]
+        CRED["Per-project SSH keys<br/>Keys stay on the host<br/>Deploy key permissions"]
     end
 
     subgraph L5 ["Layer 5: Human Review"]
@@ -427,8 +451,8 @@ graph TB
 
 | Attack vector | Gate | Shield | Container isolation | Credential scoping |
 |---------------|------|--------|--------------------|--------------------|
-| Push malicious code to upstream | Blocks (gatekeeping) | — | — | Deploy key perms |
-| Exfiltrate secrets over network | — | Blocks | — | No keys mounted |
+| Push malicious code to upstream | Only when the task holds no credential that may write | — | — | Deploy key perms |
+| Exfiltrate secrets over network | — | Blocks (when up) | — | No keys mounted |
 | Escape to host filesystem | — | — | Blocks (rootless, namespaces) | — |
 | Scan internal network | — | Blocks (RFC 1918/4193) | — | — |
 | Tamper with other tasks | — | — | Blocks (separate containers) | — |
@@ -438,8 +462,9 @@ graph TB
 
 ## Shared Directories
 
-Some configuration needs to be shared across tasks. terok mounts two
-kinds of shared directories into containers:
+Some configuration needs to be shared across tasks, and the tasks of one
+project may share a working directory.  terok mounts these into
+containers:
 
 ### Global shared directories
 
@@ -470,6 +495,23 @@ SSH keys are scoped per project and live in the vault credential
 database on the host — no on-disk key files.  Each project's key is
 minted by `terok project ssh-init`; private keys never leave the host,
 and containers get signatures through the vault SSH signer.
+
+### Project shared directory (`shared_dir`)
+
+The tasks of one project can share a directory — a place where agents
+working in parallel hand each other notes, plans or results:
+
+```yaml
+shared_dir: true                    # <tasks root>/_shared
+# shared_dir: ~/work/myproj-shared  # or a directory of your choice
+```
+
+`true` creates `_shared` under the project's tasks root (`tasks.root`,
+by default `~/.local/share/terok/sandbox-live/tasks/<project>/`).  A
+string names the directory itself: `~` expands, and the path must be
+absolute.  Every task of the project mounts it read-write at `/shared`,
+and `TEROK_SHARED_DIR` holds that path inside the container.  Sealed
+tasks do not get it.
 
 ### Task-private directories
 

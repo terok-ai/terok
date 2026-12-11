@@ -2865,8 +2865,8 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" },
+    { name = "terok-executor", git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fgate-sync-followups" },
+    { name = "terok-sandbox", git = "https://github.com/sliwowitz/terok-sandbox?rev=fix%2Fgate-sync-followups" },
     { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
     { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
     { name = "textual", extras = ["syntax"], specifier = "~=8.2.8" },
@@ -2925,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a1"
-source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl" }
+version = "0.5.2a2.dev556+g655f4246f"
+source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fgate-sync-followups#655f4246f9871e3f5dc7b866209131723f98174a" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2938,27 +2938,11 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
-wheels = [
-    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl", hash = "sha256:44d6fa7f54b41691f567349a7f3f743d9ecd874a12e801f3d3ee92bbf8762514" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agent-client-protocol", specifier = "~=1.1" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "rich", specifier = "~=15.0" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" },
-    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
-    { name = "tomli-w", specifier = "~=1.2" },
-]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a1"
-source = { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" }
+version = "0.7.2a2.dev575+g7a5a311c9"
+source = { git = "https://github.com/sliwowitz/terok-sandbox?rev=fix%2Fgate-sync-followups#7a5a311c9d4d4a869a9dde3fe3b6b99dee27ba60" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2973,26 +2957,6 @@ dependencies = [
     { name = "terok-clearance" },
     { name = "terok-shield" },
     { name = "terok-util" },
-]
-wheels = [
-    { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl", hash = "sha256:db6c6e9c0325ef32a40ebd0003415282beb1c40d5de55ad058661a2524e315c1" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = "~=3.14.3" },
-    { name = "cryptography", specifier = ">=50,<52" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "keyring", specifier = "~=25.7" },
-    { name = "packaging", specifier = "~=26.3" },
-    { name = "platformdirs", specifier = "~=4.12" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "sqlcipher3", specifier = "==0.6.5" },
-    { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
-    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
 ]
 
 [[package]]

@@ -64,6 +64,20 @@ class TestDescribePendingOp:
         assert "upstream rewrote history" in line
         assert "would discard 3 gate-local commit(s)" in line
 
+    def test_diverged_says_the_histories_split(self) -> None:
+        line = describe_pending_op(
+            _op(
+                kind="force_update",
+                reason="diverged",
+                upstream_sha="b" * 40,
+                lossless=False,
+                gate_only_commits=2,
+            )
+        )
+        assert line == (
+            "force-update feat/x (gate and upstream diverged; would discard 2 gate-local commit(s))"
+        )
+
     def test_unknown_provenance_is_honest_about_uncertainty(self) -> None:
         line = describe_pending_op(
             _op(
@@ -82,6 +96,10 @@ class TestSummarizeGateSync:
 
     def test_quiet_sync_is_one_line(self) -> None:
         assert summarize_gate_sync(_result()) == ["gate is up to date with upstream"]
+
+    def test_gate_without_upstream_claims_no_upstream_state(self) -> None:
+        lines = summarize_gate_sync(_result(upstream_url=None))
+        assert lines == ["nothing to sync — no upstream configured"]
 
     def test_applied_grouped_by_kind_with_shas(self) -> None:
         lines = summarize_gate_sync(
