@@ -457,8 +457,9 @@ graph TB
 
 ## Shared Directories
 
-Some configuration needs to be shared across tasks. terok mounts two
-kinds of shared directories into containers:
+Some configuration needs to be shared across tasks, and the tasks of one
+project may share a working directory.  terok mounts these into
+containers:
 
 ### Global shared directories
 
@@ -489,6 +490,23 @@ SSH keys are scoped per project and live in the vault credential
 database on the host — no on-disk key files.  Each project's key is
 minted by `terok project ssh-init`; private keys never leave the host,
 and containers get signatures through the vault SSH signer.
+
+### Project shared directory (`shared_dir`)
+
+The tasks of one project can share a directory — a place where agents
+working in parallel hand each other notes, plans or results:
+
+```yaml
+shared_dir: true                    # <tasks root>/_shared
+# shared_dir: ~/work/myproj-shared  # or a directory of your choice
+```
+
+`true` creates `_shared` under the project's tasks root (`tasks.root`,
+by default `~/.local/share/terok/sandbox-live/tasks/<project>/`).  A
+string names the directory itself: `~` expands, and the path must be
+absolute.  Every task of the project mounts it read-write at `/shared`,
+and `TEROK_SHARED_DIR` holds that path inside the container.  Sealed
+tasks do not get it.
 
 ### Task-private directories
 
