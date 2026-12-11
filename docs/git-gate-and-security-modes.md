@@ -87,7 +87,7 @@ Agent pushes are **directed to the gate** rather than upstream:
 The vault's SSH signer serves the project's keys to its tasks in gatekeeping mode too — the same keys the gate syncs with. Useful for repos with private submodules. Ensure no served key has write access to upstream — otherwise the agent can push to upstream past the gate.
 
 **External remote** (`gatekeeping.expose_external_remote: true`):
-Add the upstream URL as a remote named `external` in the container's git config. This is "relaxed gatekeeping" — the agent can see and interact with upstream, but `origin` still points to the gate. Use this when the agent needs to pull from upstream but you still want pushes to go through human review via the gate.
+Add the upstream URL as a remote named `external` in the container's git config. This is "relaxed gatekeeping" — the agent can see and interact with upstream, but `origin` still points to the gate. The remote is the project's `upstream_url` as written: credentials embedded in that URL reach the task with it. Use this when the agent needs to pull from upstream but you still want pushes to go through human review via the gate.
 
 **Upstream polling** (`gatekeeping.upstream_polling`):
 TUI periodically checks if upstream has new commits using `git ls-remote` (cheap, refs only). Shows a notification when the gate is behind.
