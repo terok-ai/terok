@@ -282,7 +282,11 @@ def summarize_gate_sync(result: GateSyncResult) -> list[str]:
 
     lines += [f"note: {note}" for note in result["notes"]]
     if not result["applied"] and not result["pending"]:
-        lines.append("gate is up to date with upstream")
+        lines.append(
+            "gate is up to date with upstream"
+            if result["upstream_url"]
+            else "nothing to sync — no upstream configured"
+        )
     return lines
 
 
