@@ -209,6 +209,46 @@ so the container clones from it, while `online` leaves `CODE_REPO` unset
 and the workspace starts empty.  Use `gatekeeping` for local-only scratch
 projects that should push to the gate.
 
+### Adding an upstream later
+
+A project with the gate enabled (the default) can start without an
+upstream and get one later.  Until then its history lives on the gate.
+
+1. Create the repository on the forge.  Keep it empty: a first commit
+   made there (a README, a licence) shares no history with the
+   branches on the gate.
+2. Set `git.upstream_url` in `project.yml`.  For an SSH URL, run
+   `terok project ssh-init <project>` and register the key on the forge.
+   An online project needs write access for this key, because its
+   tasks push with it.  Keep the key read-only for a gatekeeping
+   project: with write access, a task could push past the gate.
+3. Run `terok project gate-sync <project>`.  The gate adopts the
+   upstream.  It reports the branches that the upstream lacks as
+   *gate-only* and changes none of them.  A branch that the upstream
+   also has follows the usual sync rules: a fast-forward is applied,
+   and any other difference becomes a pending change.  If the sync
+   reports a dangling gate HEAD, set `git.default_branch` to a branch
+   that the gate has and sync again.
+4. Publish the branches.  In gatekeeping mode, push them to the upstream
+   from the host with your own credentials, for example from a clone of
+   the gate (`terok project gate-path <project>` prints its URL).  In
+   online mode, a task can push them: its `origin` is the upstream.  A
+   new task holds only the branch it starts on; `git fetch gate` brings
+   the other gate-only branches from its `gate` remote.
+
+A branch follows the upstream from the first sync after the upstream
+has it.  Until then the gate keeps the branch and never proposes it for
+deletion.
+
+The same step applies when the upstream moves.  Change
+`git.upstream_url` and sync: the gate then fetches from the new URL.  A
+branch that came from the old upstream and that the new one lacks
+becomes a pending change, which needs your confirmation like any other.
+A gate-only branch stays gate-only.
+
+A project with `gate.enabled: false` has no gate to adopt.  Set
+`git.upstream_url`, and its new tasks clone from the upstream directly.
+
 ### Incoherent combination (rejected)
 
 `security_class: gatekeeping` with `gate.enabled: false` is rejected

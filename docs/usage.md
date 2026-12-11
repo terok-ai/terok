@@ -239,8 +239,9 @@ git:
   upstream_url: https://github.com/yourorg/yourrepo.git   # optional
 ```
 
-`git.upstream_url` is optional.  Projects without one start their task
-containers with an empty workspace — useful for local experiments.
+`git.upstream_url` is optional.  A project without one keeps its history
+on the local gate only, as long as the gate is enabled (the default) —
+useful for local experiments.
 See [Gate and upstream combinations](#gate-and-upstream-combinations).
 
 ### Nice-to-Have Settings
@@ -267,9 +268,12 @@ are independent knobs.  Four combinations:
 | `false` | set | Host never touches the remote; the container fetches directly from upstream.  Useful when the host has no path to the remote (firewall, corporate proxy) but the container does. |
 | `false` | absent | No git plumbing at all; container workspace starts empty. |
 
-When `upstream_url` is absent, `security_class` collapses — `online` and
-`gatekeeping` describe the same act, since there is nothing to push
-beyond the gate.  Both values are accepted; they behave identically.
+When `upstream_url` is absent there is nothing to push beyond the gate.
+Both `security_class` values are accepted, but they differ: `gatekeeping`
+clones the workspace from the gate, while `online` starts with an empty
+workspace.  Use `gatekeeping` for a local-only project.  An upstream can
+be added at any time; see
+[Adding an upstream later](git-gate-and-security-modes.md#adding-an-upstream-later).
 
 `gatekeeping + gate.enabled: false` is rejected at load time —
 gatekeeping *is* the gate-enforced mode, so disabling the gate in that
