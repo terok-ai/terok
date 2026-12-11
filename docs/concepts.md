@@ -256,6 +256,9 @@ graph LR
 - Human reviews changes before promoting to upstream
 - The container is served the SSH keys of the project's vault scope —
   the keys the gate syncs with — and can use them on the upstream too
+- Forge logins stored in the vault (`gh`, `glab`) are brokered to the
+  container as well, and the forge API can write commits and branches
+  without git
 - The shield does not keep the agent from the upstream: the upstream
   host is on every project's allowlist, and a new task's shield starts
   down unless `shield.down_on_task_run` is `false`
@@ -265,9 +268,11 @@ before you publish it.
 
 !!! warning "A gatekeeping task can still reach the upstream"
 
-    A task that holds a key with push access to the upstream can push
-    past the gate.  Only a project whose vault scope holds no such key
-    keeps its tasks from pushing upstream — see
+    A task that holds a credential with write access to the upstream
+    can change it past the gate: an SSH key that may push, or a forge
+    token the vault brokers (a `gh` or `glab` login with write scope).
+    Only a project whose tasks hold no such credential keeps them from
+    changing the upstream — see
     [SSH Keys and Who Knows What](#ssh-keys-and-who-knows-what).
 
 ### Gatekeeping options
@@ -446,7 +451,7 @@ graph TB
 
 | Attack vector | Gate | Shield | Container isolation | Credential scoping |
 |---------------|------|--------|--------------------|--------------------|
-| Push malicious code to upstream | Only when the task holds no key that may push | — | — | Deploy key perms |
+| Push malicious code to upstream | Only when the task holds no credential that may write | — | — | Deploy key perms |
 | Exfiltrate secrets over network | — | Blocks (when up) | — | No keys mounted |
 | Escape to host filesystem | — | — | Blocks (rootless, namespaces) | — |
 | Scan internal network | — | Blocks (RFC 1918/4193) | — | — |
