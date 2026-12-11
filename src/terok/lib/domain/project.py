@@ -233,6 +233,7 @@ def describe_pending_op(op: PendingOp) -> str:
     reasons = {
         "upstream_delete": "deleted upstream",
         "upstream_rewrite": "upstream rewrote history",
+        "diverged": "both the gate and upstream moved",
         "unknown_provenance": "not on upstream; pre-dates sync tracking",
     }
     if op["lossless"]:
