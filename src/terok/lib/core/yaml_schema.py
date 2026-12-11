@@ -227,10 +227,11 @@ class RawTasksSection(BaseModel):
 class RawGateBackups(BaseModel):
     """Nested ``gate.backups`` settings — safety net for destructive gate ops.
 
-    Every confirmed destructive branch change (delete, force-update) first
-    saves the old tip under a hidden backup ref in the gate.  ``enabled``
-    opts a project out entirely; ``retention_days`` bounds how long the
-    backups accumulate (``0`` keeps them forever).
+    Every confirmed destructive branch change (delete, force-update) saves
+    the old tip under a hidden backup ref in the gate, in the same atomic
+    step.  ``enabled: false`` turns those backups off; the gate's push
+    hook still backs up agent force-pushes and deletes.  ``retention_days``
+    bounds how long the backups accumulate (``0`` keeps them forever).
     """
 
     model_config = ConfigDict(extra="forbid")
