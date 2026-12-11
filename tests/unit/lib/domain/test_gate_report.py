@@ -98,6 +98,10 @@ class TestSummarizeGateSync:
     def test_quiet_sync_is_one_line(self) -> None:
         assert summarize_gate_sync(_result()) == ["gate is up to date with upstream"]
 
+    def test_gate_without_upstream_claims_no_upstream_state(self) -> None:
+        lines = summarize_gate_sync(_result(upstream_url=None))
+        assert lines == ["nothing to sync — no upstream configured"]
+
     def test_applied_grouped_by_kind_with_shas(self) -> None:
         lines = summarize_gate_sync(
             _result(
