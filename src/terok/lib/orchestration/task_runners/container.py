@@ -67,6 +67,15 @@ Its grammar (``terok_shield.policy``): a date keeps the entry valid *through*
 that day, until the host's local midnight that ends it."""
 
 
+_SELINUX_ENFORCE_PATH = Path("/sys/fs/selinux/enforce")
+"""Kernel sysfs node present only when SELinux is enabled on the host."""
+
+
+def _selinux_enabled() -> bool:
+    """Return ``True`` when the host has SELinux enabled."""
+    return _SELINUX_ENFORCE_PATH.is_file()
+
+
 def _compose_shield_tiers(project: ProjectConfig) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Author the two tiers the operator wrote: t40 (project-allow) and t10 (override).
 
@@ -477,13 +486,16 @@ def _project_runtime_flags(project: ProjectConfig, *, cname: str) -> list[str]:
     sidestep the parse-time check.  (``run.perf`` is *not* a flag here —
     it rides executor's typed ``caps`` channel in ``_run_container``.)
 
-    ``run.nested_containers`` → ``--security-opt label=nested`` plus
-    ``--device /dev/fuse``.  ``label=nested`` confines the outer container
-    to the SELinux type that permits nested container operations
-    (devpts mount, rootless overlay setup) without disabling labelling;
-    ``/dev/fuse`` is required by rootless podman's fuse-overlayfs driver.
-    Available on podman v4.5.0+ (April 2023); older podmans error with
-    "unknown label option: nested" and the user is expected to upgrade.
+    ``run.nested_containers`` → ``--device /dev/fuse`` plus, on
+    SELinux-enabled hosts, ``--security-opt label=nested``.  ``label=nested``
+    confines the outer container to the SELinux type that permits nested
+    container operations (devpts mount, rootless overlay setup) without
+    disabling labelling; hosts without selinuxfs reject it with
+    ``statfs /sys/fs/selinux: no such file or directory``, so it is only
+    emitted when SELinux is enabled.  ``/dev/fuse`` is required by rootless
+    podman's fuse-overlayfs driver.  Available on podman v4.5.0+ (April
+    2023); older podmans error with "unknown label option: nested" and the
+    user is expected to upgrade.
 
     Effective runtime ``krun`` → a per-container
     ``-p 127.0.0.1:<host>:22`` port forward bridging into the guest's
@@ -504,7 +516,9 @@ def _project_runtime_flags(project: ProjectConfig, *, cname: str) -> list[str]:
     runtime_name = _rt.resolve_runtime_name(project)
     flags: list[str] = []
     if project.nested_containers:
-        flags += ["--security-opt", "label=nested", "--device", "/dev/fuse"]
+        if _selinux_enabled():
+            flags += ["--security-opt", "label=nested"]
+        flags += ["--device", "/dev/fuse"]
     if project.podman_args:
         # Revalidated here even though project.yml parsing already ran the
         # same gate — a ProjectConfig can be built programmatically, and

@@ -393,9 +393,13 @@ class TestProjectRuntimeFlags:
         """`nested_containers` alone still emits its existing flags (no krun bits)."""
         from terok.lib.orchestration.task_runners.container import _project_runtime_flags
 
-        flags = _project_runtime_flags(
-            _project(nested_containers=True), cname="terok-cli-demoproj-task-a"
-        )
+        with patch(
+            "terok.lib.orchestration.task_runners.container._selinux_enabled",
+            return_value=True,
+        ):
+            flags = _project_runtime_flags(
+                _project(nested_containers=True), cname="terok-cli-demoproj-task-a"
+            )
         assert "label=nested" in flags
         assert "--runtime" not in flags
         _krun_launch_args_stub.assert_not_called()
