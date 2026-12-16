@@ -512,12 +512,16 @@ class TestEffectiveRuntimeSelection:
         project = project.model_copy(
             update={incompatible: True if incompatible == "nested_containers" else "socket"}
         )
-        if expected == "krun":
-            with pytest.raises(SystemExit, match="incompatible"):
-                _project_runtime_flags(project, cname="runtime-ctr")
-        else:
-            flags = _project_runtime_flags(project, cname="runtime-ctr")
-            assert ("label=nested" in flags) == (incompatible == "nested_containers")
+        with patch(
+            "terok.lib.orchestration.task_runners.container._selinux_enabled",
+            return_value=True,
+        ):
+            if expected == "krun":
+                with pytest.raises(SystemExit, match="incompatible"):
+                    _project_runtime_flags(project, cname="runtime-ctr")
+            else:
+                flags = _project_runtime_flags(project, cname="runtime-ctr")
+                assert ("label=nested" in flags) == (incompatible == "nested_containers")
 
     def test_shield_refresh_uses_effective_runtime(self, _runtime_selection, tmp_path) -> None:
         from terok.lib.orchestration.task_runners.shield import _refresh_shield_tiers

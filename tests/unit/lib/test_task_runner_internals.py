@@ -1614,6 +1614,7 @@ class TestRunContainer:
             ) as sandbox_factory,
         ):
             _run_container(
+                broker_context=BrokerContext("test", "task", "default"),
                 task_id="t1",
                 cname="nested-ctr",
                 image="alpine:latest",
