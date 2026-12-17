@@ -16,7 +16,6 @@ from datetime import UTC, datetime
 from terok.lib.integrations.executor import resolve_agent_value
 
 from ...core import runtime as _rt
-from ...core.images import project_cli_image
 from ...core.projects import load_project
 from ...core.setup import validate_host_setup
 from ...util.ansi import green as _green, red as _red, supports_color as _supports_color
@@ -29,7 +28,7 @@ from ..tasks import (
     load_task_meta,
     write_task_state,
 )
-from .config import _apply_unrestricted_env, _prepare_agent_config, _str_to_bool
+from .config import _apply_unrestricted_env, _prepare_agent_config, _str_to_bool, _task_image
 from .container import (
     _assert_running,
     _print_login_instructions,
@@ -61,11 +60,12 @@ def task_run_cli(
     # One resolve per launch — vault-expensive under krun.
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
+    image_id, roster = _task_image(runtime, project.name)
 
     # Resolve layered agent config (global → project → CLI overrides)
-    agent_config_dir = _prepare_agent_config(project, project_name, task_id)
+    agent_config_dir = _prepare_agent_config(project, project_name, task_id, roster=roster)
     env, volumes, egress, broker_context = build_task_env_and_volumes(
-        project, task_id, agent_config_dir=agent_config_dir
+        project, task_id, agent_config_dir=agent_config_dir, roster=roster
     )
 
     # Resolve unrestricted mode: CLI flag → config → default (True)
@@ -98,7 +98,7 @@ def task_run_cli(
     )
     startup_warnings = _run_container(
         cname=cname,
-        image=project_cli_image(project.name),
+        image=image_id,
         env=env,
         volumes=volumes,
         project=project,

@@ -95,6 +95,7 @@ depends_on = [
     "terok.lib.api.vault",
     "terok.lib.core.version",
     "terok.lib.util.ansi",
+    "terok.lib.util.confirm",
     "terok.lib.util.emoji",
     "terok.lib.util.logging_utils",
     "terok.lib.util.net",
@@ -407,6 +408,7 @@ depends_on = [
     "terok.lib.core.config",
     "terok.lib.core.instructions",
     "terok.lib.core.projects",
+    "terok.lib.integrations.executor",
 ]
 
 # Project infrastructure state (queries podman & filesystem)
@@ -511,6 +513,8 @@ depends_on = [
     "terok.lib.core.images",
     "terok.lib.core.projects",
     "terok.lib.core.runtime",
+    "terok.lib.orchestration.environment",
+    "terok.lib.util.confirm",
     "terok.lib.util.fs",
 ]
 
@@ -957,13 +961,14 @@ expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", 
 from = ["terok.lib.orchestration.task_runners"]
 
 [[interfaces]]
-expose = ["build_agent_config_stack", "resolve_agent_config"]
+expose = ["build_agent_config_stack", "import_opencode_config", "resolve_agent_config"]
 from = ["terok.lib.orchestration.agent_config"]
 
 [[interfaces]]
 expose = [
     "generate_dockerfiles",
     "build_images",
+    "check_build_storage",
     "build_context_hash",
     "build_context_hash_from_rendered",
     "image_exists",

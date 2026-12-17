@@ -76,7 +76,9 @@ def test_new_launch_refuses_before_allocating_runner(mode: WaylandMode, tmp_path
 @pytest.fixture
 def retained_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleNamespace]:
     """Retain a valid task while mocking host mutations and the parsed sidecar."""
-    project = SimpleNamespace(name="wayland", wayland=WaylandMode.NONE, tasks_root=tmp_path)
+    project = SimpleNamespace(
+        name="wayland", wayland=WaylandMode.NONE, tasks_root=tmp_path, credentials_scope="shared"
+    )
     meta = {"mode": "cli", "web_bind": "127.0.0.1"}
     sidecar = SimpleNamespace(wayland=SimpleNamespace(mode=WaylandMode.NONE))
     sidecar_path = tmp_path / "sidecar.json"

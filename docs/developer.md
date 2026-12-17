@@ -402,7 +402,7 @@ Default: unrestricted
 TEROK_UNRESTRICTED=1   ← single decision carrier in the container env
   │
   ▼  per-agent translation, defined in the roster YAML (auto_approve:)
-  ├─ env vars   (e.g. VIBE_BYPASS_TOOL_PERMISSIONS=true, OPENCODE_PERMISSION='{"*":"allow"}')
+  ├─ env vars   (e.g. VIBE_BYPASS_TOOL_PERMISSIONS=true, OPENCODE_CONFIG_CONTENT='{"permission":{"*":"allow"}}')
   ├─ CLI flags  (e.g. Codex --yolo) injected by the generated shell wrappers
   └─ config files (Claude: /etc/claude-code/managed-settings.json, written by init-ssh-and-repo.sh)
 ```

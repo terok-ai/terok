@@ -535,6 +535,44 @@ class TestTask:
             agent_mounts = ctx.base / "sandbox-live" / "mounts"
             assert (agent_mounts / "_claude-config" / "settings.json").is_file()
 
+    @pytest.mark.parametrize("legacy", [True, False])
+    @pytest.mark.parametrize("scope", ["shared", "project"])
+    def test_task_run_uses_project_image_storage(
+        self, mock_runtime, legacy: bool, scope: str
+    ) -> None:
+        """A project may still use the old L2 after another project refreshes the L1."""
+        name = "storage-switch"
+        image = mock_runtime.image.return_value
+        if not legacy:
+            image.labels.return_value["ai.terok.storage-generations"] = '{"opencode":1}'
+        with (
+            project_env(
+                f"project:\n  id: {name}\n  security_class: online\ncredentials:\n  scope: {scope}\n",
+                project_name=name,
+                with_config_file=True,
+            ) as ctx,
+            mock_git_config(),
+            _set_state_sequence(mock_runtime, [None, "running"]),
+            unittest.mock.patch(
+                "terok.lib.orchestration.environment._check_project_credentials_present"
+            ),
+            unittest.mock.patch("terok.lib.orchestration.task_runners.cli._apply_shield_policy"),
+            unittest.mock.patch(
+                "terok.lib.orchestration.task_runners.cli._run_container", return_value=[]
+            ) as launch,
+        ):
+            task_run_cli(name, task_new(name))
+            args = launch.call_args.kwargs
+            assert args["image"] == image.id
+            shared = ctx.base / "sandbox-live" / "mounts"
+            mounts = shared if scope == "shared" else load_project(name).project_mounts_dir
+            config = mounts / ("_opencode-config" if legacy else "_opencode-config.g1")
+            assert (config / "opencode.json").is_file()
+            assert config in {v.host_path for v in args["volumes"]}
+            assert not (mounts / ("_opencode-data.g1" if legacy else "_opencode-data")).exists()
+            if scope == "project":
+                assert not (shared / config.name).exists()
+
     def test_task_run_cli_preserves_name_changed_during_initialization(self, mock_runtime) -> None:
         """Container readiness must not restore the name captured before startup."""
         project_name = "proj_cli_rename"

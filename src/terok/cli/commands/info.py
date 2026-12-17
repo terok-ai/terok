@@ -13,7 +13,7 @@ Exposes the ``terok config`` subcommand group:
   or ``project`` (project.yml), introspected directly from the Pydantic
   models, with types/defaults/descriptions.  ``--json`` emits raw JSON Schema.
 - ``config import-opencode`` — copy a user's ``opencode.json`` into the
-  shared vault mount so plain ``opencode`` works inside task containers.
+  current shared configuration mount for plain ``opencode``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import textwrap
 from importlib import resources
 from pathlib import Path
@@ -104,7 +103,7 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         help="Emit raw JSON Schema instead of the human-readable tree",
     )
 
-    # config import-opencode — unchanged semantics, now under the group
+    # config import-opencode
     p_import_oc = config_sub.add_parser(
         "import-opencode",
         help="Import an OpenCode config file into the shared opencode mount",
@@ -474,22 +473,13 @@ def _default_pieces(prop: dict[str, Any], is_required: bool) -> tuple[str, str]:
 
 
 def _cmd_import_opencode(file_path: str) -> None:
-    """Copy an ``opencode.json`` into the shared vault mount used by task containers."""
-    src = Path(file_path)
-    if not src.is_file():
-        raise SystemExit(f"File not found: {src}")
+    """Import an ``opencode.json`` into the current shared OpenCode mount."""
+    from terok.lib.api.agents import import_opencode_config
 
     try:
-        data = json.loads(src.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-        raise SystemExit(f"Cannot read config: {e}")
-    if not isinstance(data, dict):
-        raise SystemExit("Invalid OpenCode config: expected a JSON object")
-
-    dest_dir = _vault_dir() / "_opencode-config"
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / "opencode.json"
-    shutil.copy2(str(src), str(dest))
+        dest = import_opencode_config(Path(file_path).expanduser())
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
     print(f"Imported OpenCode config to: {dest}")
     print("This config will be used by plain 'opencode' inside task containers.")
     print(f"To edit further: $EDITOR {dest}")

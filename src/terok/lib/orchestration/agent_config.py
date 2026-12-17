@@ -10,14 +10,34 @@ into [`prepare_agent_config_dir`][terok_executor.prepare_agent_config_dir].
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
-from terok_util import ConfigStack
+from terok_util import ConfigStack, write_untrusted_text
 from terok_util.config_stack import ConfigScope
 
-from terok.lib.core.config import get_global_agent_config
+from terok.lib.core.config import get_global_agent_config, sandbox_live_mounts_dir
 from terok.lib.core.instructions import with_global_instructions
+from terok.lib.integrations.executor import AgentRoster
+
+
+def import_opencode_config(source: Path) -> Path:
+    """Import a JSON object into the current roster's shared OpenCode config mount."""
+    if not source.is_file():
+        raise ValueError(f"File not found: {source}")
+    try:
+        content = source.read_text(encoding="utf-8")
+        data = json.loads(content)
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"Cannot read config: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Invalid OpenCode config: expected a JSON object")
+
+    directory = AgentRoster.shared().mount_host_dir("_opencode-config")
+    dest = sandbox_live_mounts_dir() / directory / "opencode.json"
+    write_untrusted_text(dest, content)
+    return dest
 
 
 def build_agent_config_stack(

@@ -28,7 +28,7 @@ from terok.lib.integrations.executor import (
 )
 
 from ...core import runtime as _rt
-from ...core.images import project_cli_image, require_agent_installed
+from ...core.images import require_agent_installed
 from ...core.projects import load_project
 from ...core.setup import validate_host_setup
 from ...util.ansi import (
@@ -49,7 +49,7 @@ from ..tasks import (
     update_task_exit_code,
     write_task_state,
 )
-from .config import _apply_unrestricted_env, _str_to_bool
+from .config import _apply_unrestricted_env, _str_to_bool, _task_image
 from .container import _assert_running, _podman_start, _repeat_startup_warnings, _run_container
 from .restart import _preflight_retained_desktop, _refresh_before_resume
 from .shield import _apply_shield_policy
@@ -216,7 +216,8 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
     if pcfg.prompt_extra:
         effective_prompt = f"{request.prompt}\n\n{pcfg.prompt_extra}"
 
-    # Create a new task
+    # Reject incompatible images before allocating a task or writing shared config.
+    image_id, roster = _task_image(_rt.resolve_runtime(project), project.name)
     task_id = task_new(request.project_name, name=request.name)
 
     # Prepare agent-config dir with wrapper, prompt.txt, instructions.md
@@ -230,6 +231,7 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
             instructions=instr_text,
             default_agent=project.default_agent,
             mounts_base=project_mounts_dir(project),
+            roster=roster,
         )
     )
 
@@ -241,7 +243,11 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
 
     # Build env and volumes (per-run --provider overrides the project/global default)
     env, volumes, egress, broker_context = build_task_env_and_volumes(
-        project, task_id, provider=request.provider, agent_config_dir=agent_config_dir
+        project,
+        task_id,
+        provider=request.provider,
+        agent_config_dir=agent_config_dir,
+        roster=roster,
     )
 
     # Set TEROK_UNRESTRICTED for the wrapper functions inside the container
@@ -270,7 +276,7 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
     )
     startup_warnings = _run_container(
         cname=cname,
-        image=project_cli_image(project.name),
+        image=image_id,
         env=env,
         volumes=volumes,
         project=project,
@@ -359,8 +365,7 @@ def task_followup_headless(
     - **Claude**: resumes via ``--resume <session-id>`` (captured by a
       ``SessionStart`` hook that writes ``claude-session.txt``).
     - **OpenCode / Blablador**: resumes via ``--session <id>`` (captured by
-      the ``opencode-session-plugin.mjs`` plugin that writes the session
-      file on ``session.created`` events).
+      the image's session plugin when the root session receives a prompt).
     - **Vibe**: resumes via ``--resume <id>`` (session ID parsed post-run
       from ``~/.vibe/logs/session/`` metadata).
     - **Codex / Copilot**: no session resume support — follow-ups start a

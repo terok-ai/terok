@@ -15,15 +15,20 @@ from typing import TYPE_CHECKING
 
 from terok.lib.integrations.executor import (
     AgentConfigSpec,
+    AgentRoster,
     prepare_agent_config_dir,
+    require_image_input_protocol,
     resolve_instructions,
 )
 
+from ...core.images import project_cli_image
 from ..agent_config import resolve_agent_config
 from ..environment import project_mounts_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from terok.lib.integrations.sandbox import ContainerRuntime
 
     from ...core.project_model import ProjectConfig
 
@@ -49,14 +54,21 @@ def _apply_unrestricted_env(env: dict[str, str]) -> None:
     """Set ``TEROK_UNRESTRICTED`` and all agent auto-approve env vars.
 
     Each agent reads its own env var (``VIBE_AUTO_APPROVE``,
-    ``OPENCODE_PERMISSION``, ``COPILOT_ALLOW_ALL``) regardless of how
+    ``OPENCODE_CONFIG_CONTENT``, ``COPILOT_ALLOW_ALL``) regardless of how
     it is launched (CLI wrapper or ACP).  Setting them at the container
     level provides a single, unified permission mechanism.
     """
-    from terok.lib.integrations.executor import AgentRoster
-
     env["TEROK_UNRESTRICTED"] = "1"
     env.update(AgentRoster.shared().collect_all_auto_approve_env())
+
+
+def _task_image(runtime: ContainerRuntime, project_name: str) -> tuple[str, AgentRoster]:
+    """Choose storage and launch by the same immutable image, even across a rebuild."""
+    try:
+        image = require_image_input_protocol(runtime.image(project_cli_image(project_name)))
+        return image.id, AgentRoster.load().for_image(image.labels)
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def _prepare_agent_config(
@@ -64,6 +76,7 @@ def _prepare_agent_config(
     project_name: str,
     task_id: str,
     *,
+    roster: AgentRoster,
     agent_name: str | None = None,
 ) -> Path:
     """Resolve agent config, instructions, and prepare the agent-config dir.
@@ -91,6 +104,7 @@ def _prepare_agent_config(
             instructions=instr_text,
             default_agent=project.default_agent,
             mounts_base=project_mounts_dir(project),
+            roster=roster,
         )
     )
 
@@ -99,4 +113,5 @@ __all__ = [
     "_apply_unrestricted_env",
     "_prepare_agent_config",
     "_str_to_bool",
+    "_task_image",
 ]
