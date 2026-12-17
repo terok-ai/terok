@@ -555,7 +555,7 @@ _approved_leaks: dict[Path, frozenset[tuple[str, Path]]] = {}
 """The leaked credential files the operator has accepted in this process, by mount tree."""
 
 
-def confirm_leaked_credentials(project: ProjectConfig) -> None:
+def confirm_leaked_credentials(project: ProjectConfig, roster: AgentRoster) -> None:
     """Preflight for a launch that first destroys something: ask about leaked credentials now.
 
     The launch checks again on its own path.  An approval given here
@@ -564,7 +564,7 @@ def confirm_leaked_credentials(project: ProjectConfig) -> None:
     while the question was open stops here, before anything is destroyed.
     """
     mounts_dir = project_mounts_dir(project)
-    _confirm_leaked_credentials(mounts_dir)
+    _confirm_leaked_credentials(mounts_dir, roster)
     if project_mounts_dir(load_project(project.name)) != mounts_dir:
         raise SystemExit(
             f"Project {project.name} changed its credential mount while the launch "
@@ -572,7 +572,7 @@ def confirm_leaked_credentials(project: ProjectConfig) -> None:
         )
 
 
-def _confirm_leaked_credentials(mounts_dir: Path) -> None:
+def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = None) -> None:
     """Report real credential files found in shared mounts and let the operator decide.
 
     A real credential in a shared mount is a containment failure — every
@@ -596,7 +596,7 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
     from ..core.config import is_claude_oauth_exposed, is_codex_oauth_exposed
     from ..util.ansi import bold, red, supports_color, yellow
 
-    leaked = scan_leaked_credentials(mounts_dir)
+    leaked = scan_leaked_credentials(mounts_dir, roster=roster)
     found = frozenset(leaked)
     if (approved := _approved_leaks.get(mounts_dir)) is not None and found <= approved:
         return
@@ -700,6 +700,9 @@ class TaskEnvironment:
     agent_config_dir: Path | None = None
     """Prepared task instructions and wrappers for executor-managed mounts."""
 
+    roster: AgentRoster | None = None
+    """Mount layout of the image chosen for this launch."""
+
     def materialize(self) -> tuple[dict, list[VolumeSpec], EgressProjection, BrokerContext]:
         """Create the environment, volumes, and egress configuration for the task.
 
@@ -752,14 +755,14 @@ class TaskEnvironment:
         # Vault: bypass disables proxy plumbing entirely; otherwise the
         # per-container supervisor stands the proxy up on container start,
         # so there is nothing to bring up here.
+        roster = self.roster or AgentRoster.load()
         vault_bypass = get_vault_bypass()
         if not vault_bypass:
             _check_project_credentials_present(project)
             # A declined launch must not consume the one-time checkout grant.
-            _confirm_leaked_credentials(mounts_dir)
+            _confirm_leaked_credentials(mounts_dir, roster)
         vault_transport = vault_transport_for(project.services_mode)
 
-        roster = AgentRoster.load()
         enabled_patch_providers, disabled_patch_providers = _vault_patch_provider_sets(
             roster, vault_bypass=vault_bypass
         )
@@ -839,8 +842,13 @@ def build_task_env_and_volumes(
     *,
     provider: str | None = None,
     agent_config_dir: Path | None = None,
+    roster: AgentRoster | None = None,
 ) -> tuple[dict, list[VolumeSpec], EgressProjection, BrokerContext]:
     """Shim around [`TaskEnvironment.materialize`][terok.lib.orchestration.environment.TaskEnvironment.materialize]."""
     return TaskEnvironment(
-        project, task_id, provider_override=provider, agent_config_dir=agent_config_dir
+        project,
+        task_id,
+        provider_override=provider,
+        agent_config_dir=agent_config_dir,
+        roster=roster,
     ).materialize()

@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import sys
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from importlib import resources
@@ -35,10 +36,12 @@ from terok.lib.integrations.executor import (
     build_project_image,
 )
 
-from ..core.config import build_dir
+from ..core.config import build_dir, sandbox_live_mounts_dir
 from ..core.images import project_cli_image, project_dev_image
 from ..core.project_model import ProjectConfig
 from ..core.projects import load_project
+from ..util.confirm import confirm_or_exit
+from .environment import project_mounts_dir
 
 _MANIFEST_SCHEMA = 1
 _logger = logging.getLogger(__name__)
@@ -200,9 +203,9 @@ class ProjectImage:
 
         # Delegate L0+L1 to terok-executor (uses its own temp dir for build context).
         try:
-            base_images = ImageBuilder(
-                self.project.base_image, family=self.project.family
-            ).build_base(
+            builder = ImageBuilder(self.project.base_image, family=self.project.family)
+            check_build_storage(self.project, builder, agents_arg, rebuild=rebuilt_base)
+            base_images = builder.build_base(
                 agents=agents_arg,
                 rebuild=refresh_agents,
                 full_rebuild=full_rebuild,
@@ -320,6 +323,30 @@ class ProjectImage:
         if self.project.snippet_inline and self.project.snippet_inline.strip():
             parts.append(self.project.snippet_inline)
         return "\n".join(parts)
+
+
+def check_build_storage(
+    project: ProjectConfig | None,
+    builder: ImageBuilder,
+    agents: str | tuple[str, ...],
+    *,
+    rebuild: bool,
+    preview: bool = False,
+) -> str | None:
+    """Ask before a build would switch agents to empty storage, or preview the TUI warning."""
+    mounts = project_mounts_dir(project) if project else sandbox_live_mounts_dir()
+    if not mounts.is_dir():
+        return None
+    try:
+        warning = builder.storage_transition_warning(mounts, agents, rebuild=rebuild)
+    except (BuildError, ValueError, OSError) as exc:
+        raise SystemExit(str(exc)) from exc
+    if warning and not preview:
+        print(warning, file=sys.stderr)
+        confirm_or_exit(
+            "Continue building?", hint="Build postponed. Run the build with --yes to proceed."
+        )
+    return warning
 
 
 # ── Image existence ───────────────────────────────────────

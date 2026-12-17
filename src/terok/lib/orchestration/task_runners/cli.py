@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from ...core import runtime as _rt
-from ...core.images import project_cli_image
 from ...core.projects import load_project
 from ...core.setup import validate_host_setup
 from ...util.ansi import green as _green, red as _red, supports_color as _supports_color
@@ -71,12 +70,12 @@ def _launch_cli(
     # One resolve per launch — vault-expensive under krun.
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
-    _preflight_launch_image(project, runtime)
+    image_id, roster = _preflight_launch_image(project, runtime)
 
     # Resolve layered agent config (global → project → CLI overrides)
-    agent_config_dir = _prepare_agent_config(project, project_name, task_id)
+    agent_config_dir = _prepare_agent_config(project, project_name, task_id, roster=roster)
     env, volumes, egress, broker_context = build_task_env_and_volumes(
-        project, task_id, agent_config_dir=agent_config_dir
+        project, task_id, agent_config_dir=agent_config_dir, roster=roster
     )
 
     meta, _ = load_task_meta(project.name, task_id, "cli")
@@ -103,7 +102,7 @@ def _launch_cli(
     )
     startup_warnings = _run_container(
         cname=cname,
-        image=project_cli_image(project.name),
+        image=image_id,
         env=env,
         volumes=volumes,
         project=project,

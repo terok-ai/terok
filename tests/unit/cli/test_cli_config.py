@@ -119,12 +119,9 @@ def patch_config_command(layout: SimpleNamespace) -> Iterator[None]:
 
 
 def run_import(file_path: Path, envs_root: Path) -> None:
-    """Invoke ``terok config import-opencode`` through a temporary config file."""
-    config_file = envs_root.parent / "config.yml"
-    config_file.write_text(f"credentials:\n  dir: {envs_root}\n", encoding="utf-8")
-    with patch.dict(
-        os.environ,
-        {"TEROK_CONFIG_FILE": str(config_file), "TEROK_VAULT_DIR": str(envs_root)},
+    """Import into a temporary live mounts tree, separate from the vault."""
+    with patch(
+        "terok.lib.orchestration.agent_config.sandbox_live_mounts_dir", return_value=envs_root
     ):
         run_cli("config", "import-opencode", str(file_path))
 
@@ -163,7 +160,8 @@ def test_import_valid_json_copies_file(tmp_path: Path, capsys: pytest.CaptureFix
 
     run_import(source, envs_root)
 
-    dest = envs_root / "_opencode-config" / "opencode.json"
+    dest = envs_root / "_opencode-config.g1" / "opencode.json"
+    assert not (envs_root / "_opencode-config").exists()
     assert dest.is_file()
     assert json.loads(dest.read_text(encoding="utf-8"))["model"] == "test/model"
     assert "Imported" in capsys.readouterr().out

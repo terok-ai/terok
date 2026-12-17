@@ -25,6 +25,7 @@ from terok_util import SetupRequiredError, open_untrusted_directory
 
 from terok.lib.core.config import require_experimental
 from terok.lib.integrations.executor import (
+    AgentRoster,
     AgentRunner,
     BuildError,
     EgressProjection,
@@ -210,14 +211,17 @@ def _launch_lock(project: ProjectConfig, task_id: str) -> Iterator[None]:
         yield
 
 
-def _preflight_launch_image(project: ProjectConfig, runtime: ContainerRuntime) -> None:
-    """Validate the image and desktop policy before spending a grant or replacing a container."""
+def _preflight_launch_image(
+    project: ProjectConfig, runtime: ContainerRuntime
+) -> tuple[str, AgentRoster]:
+    """Validate before teardown and select storage and launch by the same immutable image."""
     _require_wayland_experimental(project.wayland)
     try:
-        require_image_input_protocol(runtime.image(project_cli_image(project.name)))
+        image = require_image_input_protocol(runtime.image(project_cli_image(project.name)))
+        return image.id, AgentRoster.load().for_image(image.labels)
     except InputProtocolMismatch as exc:
         raise SystemExit(_protocol_remedy(project.name, exc)) from exc
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
 
 

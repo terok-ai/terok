@@ -224,7 +224,9 @@ def _preflight_recreation(
             "Recreation keeps the host workspace but discards container-only changes.\n"
             f"To replace the container: terok task restart {project.name} {task_id} --recreate"
         )
-    _preflight_launch_image(project, runtime)
+    _, roster = _preflight_launch_image(project, runtime)
+    if not get_vault_bypass():
+        confirm_leaked_credentials(project, roster)
 
 
 def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
@@ -586,14 +588,9 @@ def _recreate_in_place(
     The launch path re-reads configuration and retains per-task choices.
     Only the original seed grant, never recreation, can request a checkout.
     """
-    # The relaunch applies the cleartext policy and asks about leaked
-    # credentials; both happen here first, so a refusal cannot leave the
-    # task with its container already gone.
+    # Apply the relaunch's cleartext policy before removing the old container.
     if mode == "toad":
         require_cleartext_opt_in(get_public_host().base, what="The task web link, token included,")
-    if not get_vault_bypass():
-        confirm_leaked_credentials(project)
-
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))
     # A name may have been reused while the operator answered a prompt.

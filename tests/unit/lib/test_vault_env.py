@@ -431,10 +431,12 @@ class TestLeakedCredentialsScan:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Leaked credential files print a red ERROR block to stderr; --yes lets the launch go on."""
+        from terok.lib.integrations.executor import AgentRoster
         from terok.lib.orchestration.environment import _confirm_leaked_credentials
 
         monkeypatch.setenv("TEROK_ASSUME_YES", "1")
         mounts = Path("/tmp/terok-testing/mounts")
+        roster = AgentRoster.shared().for_image({})
         with (
             caplog.at_level(logging.DEBUG, logger="terok.lib.orchestration.environment"),
             patch(
@@ -444,7 +446,7 @@ class TestLeakedCredentialsScan:
             patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
             patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
         ):
-            _confirm_leaked_credentials(mounts)
+            _confirm_leaked_credentials(mounts, roster)
 
         err = capsys.readouterr().err
         assert "ERROR" in err and "claude" in err
@@ -454,7 +456,7 @@ class TestLeakedCredentialsScan:
         assert any(".credentials.json" in r.message for r in caplog.records)
         # The mounts dir is forwarded verbatim — no implicit fallback to the
         # global path.  Pins the route from materialize() through to the scan.
-        mock_scan.assert_called_once_with(mounts)
+        mock_scan.assert_called_once_with(mounts, roster=roster)
 
     def test_exposed_token_suppresses_claude_error(
         self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
@@ -585,6 +587,7 @@ def test_preflight_stops_when_the_mount_switches_while_asking(switched: bool) ->
     from terok.lib.orchestration import environment
 
     shared = SimpleNamespace(name="proj", credentials_scope="shared")
+    roster = _roster()
     scoped = SimpleNamespace(
         name="proj", credentials_scope="project", project_mounts_dir=MOCK_BASE / "proj-mounts"
     )
@@ -594,7 +597,7 @@ def test_preflight_stops_when_the_mount_switches_while_asking(switched: bool) ->
     ):
         if switched:
             with pytest.raises(SystemExit, match="changed its credential mount"):
-                environment.confirm_leaked_credentials(shared)
+                environment.confirm_leaked_credentials(shared, roster)
         else:
-            environment.confirm_leaked_credentials(shared)
-    asked.assert_called_once_with(environment.sandbox_live_mounts_dir())
+            environment.confirm_leaked_credentials(shared, roster)
+    asked.assert_called_once_with(environment.sandbox_live_mounts_dir(), roster)

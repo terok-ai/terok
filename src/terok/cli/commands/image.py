@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 
 from ...lib.api import find_orphaned_images, list_images, remove_images, require_project_exists
+from ...lib.util.confirm import ASSUME_YES_ENV
 from ...lib.util.output_capture import tee_output
 from . import _storage_view
 from ._completers import complete_project_names as _complete_project_names, set_completer
@@ -71,6 +73,13 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         action="store_true",
         help="Also build the sidecar L1 image (used by CodeRabbit).",
     )
+    p_build.add_argument(
+        "-y",
+        "--yes",
+        dest="assume_yes",
+        action="store_true",
+        help="Accept separate agent storage for new tasks.",
+    )
 
     # image list
     p_list = image_sub.add_parser("list", help="List terok images with sizes")
@@ -122,6 +131,8 @@ def dispatch(args: argparse.Namespace) -> bool:
 
     match args.image_cmd:
         case "build":
+            if getattr(args, "assume_yes", False):
+                os.environ[ASSUME_YES_ENV] = "1"
             with tee_output("build", project=getattr(args, "project_name", None)):
                 _cmd_build(
                     project_name=getattr(args, "project_name", None),
@@ -171,6 +182,7 @@ def _cmd_build(
         BuildError,
         ExecutorConfigView,
         ImageBuilder,
+        check_build_storage,
     )
 
     from ...lib.core.projects import load_project
@@ -189,6 +201,7 @@ def _cmd_build(
                 agents or ExecutorConfigView.image_agents() or "all"
             )
         builder = ImageBuilder(resolved_base, family=resolved_family)
+        check_build_storage(project, builder, resolved_agents, rebuild=rebuild or full_rebuild)
         images = builder.build_base(
             agents=resolved_agents,
             rebuild=rebuild,

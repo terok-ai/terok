@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ from ...lib.api import (
 from ...lib.core.projects import list_projects, load_project, normalize_project_name
 from ...lib.domain.project import make_git_gate
 from ...lib.domain.wizards.new_project import offer_edit_then_init, run_wizard
+from ...lib.util.confirm import ASSUME_YES_ENV
 from ...lib.util.output_capture import tee_output
 from ._completers import complete_project_names as _complete_project_names, set_completer
 from .setup import cmd_project_init, prompt_ssh_key_comment
@@ -94,6 +96,14 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     # build
     p_build = sub.add_parser("build", help="Build images for a project")
     _add_project_arg(p_build)
+    for command in (p_init, p_build):
+        command.add_argument(
+            "-y",
+            "--yes",
+            dest="assume_yes",
+            action="store_true",
+            help="Accept separate agent storage for new tasks.",
+        )
     p_build.add_argument(
         "--refresh-agents",
         dest="refresh_agents",
@@ -264,6 +274,8 @@ def dispatch(args: argparse.Namespace) -> bool:
     """Handle the ``project`` group.  Returns True if handled."""
     if args.cmd != "project":
         return False
+    if getattr(args, "assume_yes", False):
+        os.environ[ASSUME_YES_ENV] = "1"
     match args.project_cmd:
         case "list":
             _cmd_project_list()

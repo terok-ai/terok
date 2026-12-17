@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from terok.lib.integrations.executor import (
     AgentConfigSpec,
+    AgentRoster,
     prepare_agent_config_dir,
     resolve_agent_value,
 )
@@ -62,12 +63,10 @@ def _apply_unrestricted_env(env: dict[str, str]) -> None:
     """Set ``TEROK_UNRESTRICTED`` and all agent auto-approve env vars.
 
     Each agent reads its own env var (``VIBE_AUTO_APPROVE``,
-    ``OPENCODE_PERMISSION``, ``COPILOT_ALLOW_ALL``) regardless of how
+    ``OPENCODE_CONFIG_CONTENT``, ``COPILOT_ALLOW_ALL``) regardless of how
     it is launched (CLI wrapper or ACP).  Setting them at the container
     level provides a single, unified permission mechanism.
     """
-    from terok.lib.integrations.executor import AgentRoster
-
     env["TEROK_UNRESTRICTED"] = "1"
     env.update(AgentRoster.shared().collect_all_auto_approve_env())
 
@@ -77,6 +76,7 @@ def _prepare_agent_config(
     project_name: str,
     task_id: str,
     *,
+    roster: AgentRoster,
     agent_name: str | None = None,
 ) -> Path:
     """Resolve agent config, instructions, and prepare the agent-config dir.
@@ -102,6 +102,7 @@ def _prepare_agent_config(
             instructions=instr_text,
             default_agent=project.default_agent,
             mounts_base=project_mounts_dir(project),
+            roster=roster,
         )
     )
 

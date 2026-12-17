@@ -50,6 +50,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "task_run_cli") as cli,
         patch.object(restart, "task_run_toad") as toad,
     ):
+        image_protocol.return_value.labels = {}
         yield SimpleNamespace(
             project=project,
             meta=meta,
@@ -60,6 +61,17 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
             preconditions=preconditions,
             image_protocol=image_protocol,
         )
+
+
+def test_unknown_storage_does_not_destroy_retained_container(upgrade_task: SimpleNamespace) -> None:
+    """Storage metadata must be usable before the operator loses a running task."""
+    task = upgrade_task
+    task.container.state = "running"
+    task.image_protocol.return_value.labels = {"ai.terok.storage-generations": '{"opencode":-1}'}
+    with pytest.raises(SystemExit, match="storage generation"):
+        restart.task_restart(task.project.name, "1", fresh=True)
+    task.container.stop.assert_not_called()
+    task.sandbox.rm.assert_not_called()
 
 
 @pytest.mark.parametrize("entrypoint", [restart.ensure_task_running, restart.task_restart])
