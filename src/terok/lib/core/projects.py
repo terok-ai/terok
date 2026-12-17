@@ -517,6 +517,19 @@ def normalize_project_name(project_name: str) -> Path:
     return cfg_path
 
 
+def project_exists(project_name: str) -> bool:
+    """Whether *project_name* names a project [`load_project`][terok.lib.core.projects.load_project] would look for.
+
+    The stat-only twin of
+    [`require_project_exists`][terok.lib.core.projects.require_project_exists]:
+    it answers instead of exiting, and an unsafe name is simply not a project.
+    """
+    return is_valid_project_name(project_name) and any(
+        (root / project_name / _PROJECT_YML).is_file()
+        for root in (user_projects_dir(), projects_dir())
+    )
+
+
 def require_project_exists(project_name: str) -> None:
     """Raise [`SystemExit`][SystemExit] unless *project_name* names a known project.
 
@@ -619,6 +632,11 @@ def list_projects() -> list[ProjectConfig]:
         )
         print(f"warning: skipping {status} project '{bp.name}': {bp.error}", file=sys.stderr)
     return valid
+
+
+def project_names() -> list[str]:
+    """The names of the projects on disk, sorted; nothing is parsed."""
+    return sorted(_discover_project_paths())
 
 
 def _discover_project_paths() -> dict[str, Path]:

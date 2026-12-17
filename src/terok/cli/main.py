@@ -13,12 +13,15 @@ argcomplete integration, and top-level dispatch loop.
 import argparse
 import os
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from terok_util import require_host_tool
 
 from ..lib.core.version import format_version_string, get_version_info
 from .tree import CommandDef, CommandTree, inject_cfg_factory, inject_pt_resolver
+
+if TYPE_CHECKING:
+    from terok_util import ApiError
 
 # Optional: bash completion via argcomplete
 try:
@@ -93,6 +96,7 @@ _OWN_VERB_MODULES: dict[str, str] = {
     "agents": "agents",
     "config": "info",
     "acp": "acp",
+    "api": "api",
     "completions": "completions",
 }
 
@@ -112,6 +116,7 @@ _OWN_MODULE_ORDER: tuple[str, ...] = (
     "agents",
     "info",
     "acp",
+    "api",
     "completions",
 )
 
@@ -186,7 +191,7 @@ def main(prog: str = "terok") -> None:
     # stack.  Command modules are loaded lazily too — only the invoked verb's
     # module (see ``_load_own_commands``) — so ``terok <verb>`` imports one
     # command module instead of all fourteen.
-    from terok_util import SetupDowngradeError, SetupRequiredError, configure
+    from terok_util import configure
 
     from terok.lib.core.config import declare_setup_invocation, set_experimental
 
@@ -334,56 +339,47 @@ def main(prog: str = "terok") -> None:
         )
         return  # type: ignore[unreachable]  # in tests os.execlp is mocked
 
-    from terok.lib.api.shield import ShieldSetupError
-    from terok.lib.api.vault import CredentialsConfigError, NoPassphraseError
+    from terok_util.api import errors_for_people
 
     # Dispatch chain — tried in order; first True wins.  Only the modules we
     # actually loaded contribute a ``dispatch`` (own verbs are disjoint, so at
     # most one matches); ``_commandtree_dispatch`` handles the sibling-wired
-    # verbs, which set ``args._cmd`` rather than ``args.cmd``.
+    # verbs, which set ``args._cmd`` rather than ``args.cmd``.  An error the
+    # library promises reaches the operator as an ``error:`` line with the
+    # next step from ``_hint`` and the error's own exit code.
     dispatchers = [module.dispatch for module in cmd_modules]
     dispatchers.append(_commandtree_dispatch)
-    try:
+    with errors_for_people(_hint):
         for dispatch in dispatchers:
             if dispatch(args):
                 return
-    except SetupDowngradeError as exc:
-        from .commands.setup import DOWNGRADE_HINT
-
-        print(f"error: {exc}\nhint: {DOWNGRADE_HINT}.", file=sys.stderr)
-        sys.exit(4)
-    except SetupRequiredError as exc:
-        print(f"error: {exc}\nhint: run `terok setup`.", file=sys.stderr)
-        sys.exit(3)
-    except NoPassphraseError as exc:
-        # sandbox#278 stripped CLI-hint text from the library raise sites so
-        # they stay diagnostic-only.  We're the operator-facing surface, so
-        # the actionable hint lives here.
-        print(
-            f"error: {exc}\n"
-            "hint:  run `terok vault unlock` to provision the vault passphrase for this session.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-    except CredentialsConfigError as exc:
-        # The message is complete as sandbox raises it: it names the config
-        # files and, for a key that was renamed, the new name.  It shows no
-        # config value, so it is safe to print as it is.
-        print(f"error: {exc}", file=sys.stderr)
-        sys.exit(2)
-    except ShieldSetupError as exc:
-        # Same split: sandbox reports what failed and what it refused; the
-        # remedy — diagnose, or opt out of the firewall — is named here.
-        print(
-            f"error: {exc}\n"
-            "hint:  run `terok sickbay` to diagnose the shield, or set "
-            "`shield.disable_firewall_no_protection: true` in config.yml to launch "
-            "without the firewall.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
 
     parser.error("Unknown command")
+
+
+def _hint(error: ApiError) -> str | None:
+    """The next step after *error*, worded for terok's command line.
+
+    The library names what failed and keeps CLI wording out of its
+    messages (sandbox#278); the remedy names a terok command, so it lives
+    here.
+    """
+    match error.error_name:
+        case "SetupDowngrade":
+            from .commands.setup import DOWNGRADE_HINT
+
+            return f"{DOWNGRADE_HINT}."
+        case "SetupRequired":
+            return "run `terok setup`."
+        case "VaultLocked":
+            return "run `terok vault unlock` to provision the vault passphrase for this session."
+        case "ShieldSetup":
+            return (
+                "run `terok sickbay` to diagnose the shield, or set "
+                "`shield.disable_firewall_no_protection: true` in config.yml to launch "
+                "without the firewall."
+            )
+    return None
 
 
 def _build_wired_tree() -> CommandTree:
