@@ -42,7 +42,7 @@ from ...core.config import (
 )
 from ...core.projects import load_project
 from ...core.task_display import dns_tier_label
-from ...util.logging_utils import timed_phase
+from ...util.logging_utils import timed_phase, warn_user
 from ..tasks import container_name, load_task_meta
 
 if TYPE_CHECKING:
@@ -414,7 +414,7 @@ def _warn_on_dns_tier_limits(task_dir: Path, posture: ShieldState | None) -> Non
     with suppress(Exception):
         tier = manager.dns_tier
     if tier is not None and not tier.live:
-        print(f"Warning: DNS {dns_tier_label(tier)} — {tier.hint}", file=sys.stderr)
+        warn_user("shield", f"DNS {dns_tier_label(tier)} — {tier.hint}")
     lines: list[str] = []
     with suppress(Exception):
         risk = manager.rotation_risk
