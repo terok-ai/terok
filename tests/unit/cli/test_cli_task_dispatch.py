@@ -140,25 +140,23 @@ class TestRevokeCredentials:
 
 
 class TestAuditCredentials:
-    """``task audit-credentials`` renders or JSON-dumps broker audit rows."""
+    """``task audit-credentials`` renders broker audit rows as a table."""
 
     def test_empty_prints_placeholder(self, capsys: pytest.CaptureFixture[str]) -> None:
         with mock.patch("terok.lib.domain.task_credentials.audit_credentials", return_value=[]):
-            task_mod._cmd_task_audit_credentials(_PROJ, _TID, _ns(json_output=False))
+            task_mod._cmd_task_audit_credentials(_PROJ, _TID, _ns())
         assert "No credential-audit entries" in capsys.readouterr().out
 
     def test_table_renders_rows(self, capsys: pytest.CaptureFixture[str]) -> None:
         row = {"ts": "2026-01-01", "provider": "claude", "method": "lookup", "path": "/x"}
         with mock.patch("terok.lib.domain.task_credentials.audit_credentials", return_value=[row]):
-            task_mod._cmd_task_audit_credentials(_PROJ, _TID, _ns(json_output=False))
+            task_mod._cmd_task_audit_credentials(_PROJ, _TID, _ns())
         out = capsys.readouterr().out
         assert "claude" in out and "lookup" in out
 
     def test_rejects_naive_since(self) -> None:
         with pytest.raises(SystemExit, match="naive"):
-            task_mod._cmd_task_audit_credentials(
-                _PROJ, _TID, _ns(json_output=False, since="2026-01-01T00:00:00")
-            )
+            task_mod._cmd_task_audit_credentials(_PROJ, _TID, _ns(since="2026-01-01T00:00:00"))
 
 
 class TestMute:

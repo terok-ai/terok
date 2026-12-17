@@ -107,12 +107,6 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
         _complete_project_names,
     )
-    p_usage.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Machine-readable JSON output",
-    )
 
 
 def dispatch(args: argparse.Namespace) -> bool:
@@ -140,10 +134,7 @@ def dispatch(args: argparse.Namespace) -> bool:
                 assume_yes=getattr(args, "assume_yes", False),
             )
         case "usage":
-            _cmd_usage(
-                project_name=getattr(args, "project", None),
-                json_output=getattr(args, "json_output", False),
-            )
+            _cmd_usage(project_name=getattr(args, "project", None))
         case _:  # pragma: no cover - required=True makes argparse enforce this
             return False
     return True
@@ -211,12 +202,12 @@ def _cmd_build(
         print(f"L1 (sidecar): {sidecar_tag}")
 
 
-def _cmd_usage(*, project_name: str | None, json_output: bool) -> None:
+def _cmd_usage(*, project_name: str | None) -> None:
     """Dispatch usage display to the appropriate render mode."""
     if project_name:
-        _storage_view.cmd_detail(project_name, json_output=json_output)
+        _storage_view.cmd_detail(project_name)
     else:
-        _storage_view.cmd_overview(json_output=json_output)
+        _storage_view.cmd_overview()
 
 
 def _cmd_list(project_name: str | None) -> None:

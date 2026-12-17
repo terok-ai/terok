@@ -16,7 +16,6 @@ from ...lib.util.ansi import blue, bold, color, supports_color
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from ...lib.domain.storage import ProjectDetail, StorageOverview
 
 # ---------------------------------------------------------------------------
 # Column formatting helpers
@@ -69,18 +68,9 @@ def _heavy_separator(enabled: bool) -> str:
 # ---------------------------------------------------------------------------
 
 
-def cmd_overview(*, json_output: bool = False) -> None:
-    """Print each overview row as it is measured, or collect a JSON report."""
-    from ...lib.domain.storage import (
-        StorageOverview,
-        discover_storage_overview,
-        format_bytes,
-        get_storage_overview,
-    )
-
-    if json_output:
-        _json_overview(get_storage_overview())
-        return
+def cmd_overview() -> None:
+    """Print each overview row as it is measured."""
+    from ...lib.domain.storage import StorageOverview, discover_storage_overview, format_bytes
 
     c = _c(supports_color())
     print(_section("Global", c), flush=True)
@@ -175,18 +165,9 @@ def cmd_overview(*, json_output: bool = False) -> None:
 # ---------------------------------------------------------------------------
 
 
-def cmd_detail(project_name: str, *, json_output: bool = False) -> None:
+def cmd_detail(project_name: str) -> None:
     """Print each task's name before measuring its workspace and overlays."""
-    from ...lib.domain.storage import (
-        ProjectDetail,
-        discover_project_storage,
-        format_bytes,
-        get_project_storage_detail,
-    )
-
-    if json_output:
-        _json_detail(get_project_storage_detail(project_name))
-        return
+    from ...lib.domain.storage import ProjectDetail, discover_project_storage, format_bytes
 
     c = _c(supports_color())
     print(_section(project_name, c), flush=True)
@@ -250,65 +231,3 @@ def _measure[T](prefix: str, measure: Callable[[], T]) -> T:
     except BaseException:
         print(flush=True)
         raise
-
-
-# ---------------------------------------------------------------------------
-# JSON output — machine-readable alternative
-# ---------------------------------------------------------------------------
-
-
-def _json_overview(overview: StorageOverview) -> None:
-    """Emit the overview as JSON."""
-    import json
-
-    from ...lib.domain.storage import parse_image_size
-
-    data = {
-        "global": {
-            "images": [
-                {"name": img.full_name, "size": img.size, "bytes": parse_image_size(img.size)}
-                for img in overview.global_images
-            ],
-            "shared_mounts": [
-                {"name": m.name, "label": m.label, "bytes": m.bytes} for m in overview.shared_mounts
-            ],
-        },
-        "projects": [
-            {
-                "project_name": p.project_name,
-                "image_bytes": p.image_bytes,
-                "workspace_bytes": p.workspace_bytes,
-                "task_count": p.task_count,
-                "total_bytes": p.total_bytes,
-            }
-            for p in overview.projects
-        ],
-        "grand_total_bytes": overview.grand_total,
-    }
-    print(json.dumps(data, indent=2))
-
-
-def _json_detail(detail: ProjectDetail) -> None:
-    """Emit the project detail as JSON."""
-    import json
-
-    from ...lib.domain.storage import parse_image_size
-
-    data = {
-        "project_name": detail.project_name,
-        "images": [
-            {"name": img.full_name, "size": img.size, "bytes": parse_image_size(img.size)}
-            for img in detail.images
-        ],
-        "tasks": [
-            {
-                "task_id": t.task_id,
-                "workspace_bytes": t.workspace_bytes,
-                "agent_config_bytes": t.agent_config_bytes,
-                "overlay_bytes": detail.overlays.get(t.task_id, 0),
-            }
-            for t in detail.tasks
-        ],
-        "total_bytes": detail.total_bytes,
-    }
-    print(json.dumps(data, indent=2))
