@@ -924,6 +924,43 @@ async def test_init_dismissal_keeps_single_background_action_running(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("accept", [False, True])
+async def test_init_confirms_separate_storage_before_ssh(tmp_path: Path, accept: bool) -> None:
+    """Declining must skip setup; approval travels alongside any askpass settings."""
+    from terok.lib.api.agents import ImageBuilder
+    from terok.lib.util.confirm import ASSUME_YES_ENV
+    from terok.tui.wizard_screens import InitOutcome, InitProgressScreen
+
+    project = MagicMock(needs_ssh_key_registration=False)
+    project.config.agents = "opencode"
+    project.suggested_ssh_key_comment.return_value = None
+    project.provision_ssh_key.return_value = _SSH_RESULT
+    screen = InitProgressScreen("demo")
+    app = _WizardHost(screen)
+    with (
+        patch("terok.lib.api.get_project", return_value=project),
+        patch("terok.lib.api.summarize_ssh_init"),
+        patch("terok.lib.orchestration.image.project_mounts_dir", return_value=tmp_path),
+        patch.object(
+            ImageBuilder, "storage_transition_warning", return_value="New OpenCode storage"
+        ),
+        patch.object(app, "push_screen_wait", return_value=accept) as ask,
+        patch.object(screen, "_askpass_subprocess_env", return_value={"SSH_ASKPASS": "helper"}),
+        patch.object(screen, "_dispatch_initialization") as dispatch,
+    ):
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await screen.workers.wait_for_complete()
+            ask.assert_awaited_once()
+            if accept:
+                dispatch.assert_called_once_with({"SSH_ASKPASS": "helper", ASSUME_YES_ENV: "1"})
+            else:
+                assert screen._outcome is InitOutcome.DECLINED
+                project.provision_ssh_key.assert_not_called()
+                dispatch.assert_not_called()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("choice", ["demo-1", "deploy", None])
 async def test_init_offers_editable_key_comment_before_creating(choice: str | None) -> None:
     """Accepting a name provisions once; cancelling does not create a key."""

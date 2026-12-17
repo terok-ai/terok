@@ -555,7 +555,7 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
     """Modal for entering a file path to import as OpenCode config.
 
     Validates that the file exists and contains valid JSON, then copies it
-    to the shared ``_opencode-config`` mount.  Dismisses with the
+    to the current shared OpenCode config mount.  Dismisses with the
     destination path on success, or ``None`` if cancelled.
     """
 
@@ -624,11 +624,9 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
 
     def _submit(self) -> None:
         """Validate the file path and copy the config to the shared mount."""
-        import json
-        import shutil
         from pathlib import Path
 
-        from ..lib.api import get_config
+        from ..lib.api.agents import import_opencode_config
 
         inp = self.query_one("#opencode-config-input", Input)
         raw = inp.value.strip()
@@ -636,27 +634,10 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
             self.notify("File path cannot be empty.")
             return
 
-        src = Path(raw).expanduser()
-        if not src.is_file():
-            self.notify(f"File not found: {src}")
-            return
-
         try:
-            data = json.loads(src.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-            self.notify(f"Cannot read config: {e}")
-            return
-        if not isinstance(data, dict):
-            self.notify("Invalid config: expected a JSON object")
-            return
-
-        try:
-            dest_dir = get_config().vault_dir / "_opencode-config"
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            dest = dest_dir / "opencode.json"
-            shutil.copy2(str(src), str(dest))
-        except OSError as e:
-            self.notify(f"Copy failed: {e}")
+            dest = import_opencode_config(Path(raw).expanduser())
+        except (OSError, ValueError) as exc:
+            self.notify(str(exc))
             return
 
         self.dismiss(str(dest))

@@ -16,7 +16,7 @@ from terok.lib.integrations.sandbox import (
     WaylandMode,
     WaylandRecreationRequired,
 )
-from terok.lib.orchestration.task_runners import restart
+from terok.lib.orchestration.task_runners import config, restart
 from terok.lib.util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
 from tests.testfs import WORKSPACE_ROOT
 
@@ -41,7 +41,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "validate_host_setup"),
         patch.object(restart, "load_task_meta", return_value=(meta, tmp_path / "dossier.json")),
         patch.object(restart, "_validate_restart_preconditions") as preconditions,
-        patch.object(restart, "require_image_input_protocol", create=True) as image_protocol,
+        patch.object(config, "require_image_input_protocol") as image_protocol,
         patch.object(restart, "_print_reach_footer"),
         patch.object(restart, "confirm_leaked_credentials"),
         patch.object(restart, "run_hook"),
@@ -49,6 +49,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "task_run_cli") as cli,
         patch.object(restart, "task_run_toad") as toad,
     ):
+        image_protocol.return_value.labels = {}
         yield SimpleNamespace(
             project=project,
             meta=meta,
@@ -59,6 +60,17 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
             preconditions=preconditions,
             image_protocol=image_protocol,
         )
+
+
+def test_unknown_storage_does_not_destroy_retained_container(upgrade_task: SimpleNamespace) -> None:
+    """Storage metadata must be usable before the operator loses a running task."""
+    task = upgrade_task
+    task.container.state = "running"
+    task.image_protocol.return_value.labels = {"ai.terok.storage-generations": '{"opencode":-1}'}
+    with pytest.raises(SystemExit, match="storage generation"):
+        restart.task_restart(task.project.name, "1", fresh=True)
+    task.container.stop.assert_not_called()
+    task.sandbox.rm.assert_not_called()
 
 
 @pytest.mark.parametrize("entrypoint", [restart.ensure_task_running, restart.task_restart])

@@ -37,10 +37,10 @@ on first task launch.  The base dir defaults to
 | `_codex-config` | `/home/dev/.codex` | Codex credentials |
 | `_claude-config` | `/home/dev/.claude` | Claude Code credentials (`CLAUDE_CONFIG_DIR` is set) |
 | `_vibe-config` | `/home/dev/.vibe` | Mistral Vibe credentials |
-| `_blablador-config` | `/home/dev/.blablador` | Blablador credentials (includes isolated OpenCode config via `OPENCODE_CONFIG`) |
-| `_opencode-config` | `/home/dev/.config/opencode` | Plain OpenCode config (use `terok config import-opencode`) |
-| `_opencode-data` | `/home/dev/.local/share/opencode` | OpenCode data/caches (shared by Blablador and plain OpenCode) |
-| `_opencode-state` | `/home/dev/.local/state` | OpenCode/Bun state (shared by both) |
+| `_blablador-config` | `/home/dev/.blablador` | Blablador credentials (OpenCode 2 provider config is task-local) |
+| `_opencode-config.g1` | `/home/dev/.config/opencode` | OpenCode 2 config (use `terok config import-opencode`) |
+| `_opencode-data.g1` | `/home/dev/.local/share/opencode` | OpenCode 2 data, including history (shared by Blablador and plain OpenCode) |
+| `_opencode-state.g1` | `/home/dev/.local/state` | OpenCode 2 state (shared by both) |
 | `_gh-config` | `/home/dev/.config/gh` | GitHub CLI config |
 | `_glab-config` | `/home/dev/.config/glab-cli` | GitLab CLI config |
 | `_pi-config` | `/home/dev/.pi` | Pi credentials |
@@ -58,6 +58,19 @@ SELinux label); the workspace uses `:Z` (private label).
 > SSH signer answers signing requests over the per-container socket (TCP
 > in `services.mode: tcp`) — private keys never enter the container.
 > See `terok project ssh-init` for key generation.
+
+### Storage generations
+
+Generation zero uses the exact host directory from the roster. A positive
+generation adds `.gN` to the host name only, under either the global or
+project-private mounts directory. The image determines which generation a
+task uses. Images without a storage label use generation zero.
+
+For example, OpenCode 1 keeps `_opencode-config`, `_opencode-data` and
+`_opencode-state` while OpenCode 2 uses the `.g1` directories above.
+Never point both at the same database. Keep old directories until no task
+or image needs them and you have backed up any data you want to retain.
+There is no automatic migration or cleanup.
 
 ## SSH Key Management
 
@@ -136,9 +149,9 @@ Agent email addresses are GitHub-recognized and display with avatars in commit h
 /home/dev/.claude             ← <mounts_dir>/_claude-config:z
 /home/dev/.vibe               ← <mounts_dir>/_vibe-config:z
 /home/dev/.blablador          ← <mounts_dir>/_blablador-config:z
-/home/dev/.config/opencode    ← <mounts_dir>/_opencode-config:z
-/home/dev/.local/share/opencode ← <mounts_dir>/_opencode-data:z
-/home/dev/.local/state        ← <mounts_dir>/_opencode-state:z
+/home/dev/.config/opencode    ← <mounts_dir>/_opencode-config.g1:z
+/home/dev/.local/share/opencode ← <mounts_dir>/_opencode-data.g1:z
+/home/dev/.local/state        ← <mounts_dir>/_opencode-state.g1:z
 (… one <mounts_dir>/_<name>-config mount per further roster entry)
 ```
 

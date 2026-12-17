@@ -554,20 +554,20 @@ def _vault_patch_provider_sets(
     return enabled, disabled
 
 
-_approved_mounts: set[Path] = set()
+_approved_mounts: set[tuple[Path, tuple[str, ...]]] = set()
 """Mount trees whose leaked credentials the operator has already accepted in this process."""
 
 
-def confirm_leaked_credentials(project: ProjectConfig) -> None:
+def confirm_leaked_credentials(project: ProjectConfig, roster: AgentRoster) -> None:
     """Preflight for a launch that first destroys something: ask about leaked credentials now.
 
     The launch asks again on its own path; an approval given here is
     remembered for the process, so the question is put once.
     """
-    _confirm_leaked_credentials(project_mounts_dir(project))
+    _confirm_leaked_credentials(project_mounts_dir(project), roster)
 
 
-def _confirm_leaked_credentials(mounts_dir: Path) -> None:
+def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = None) -> None:
     """Report real credential files found in shared mounts and let the operator decide.
 
     A real credential in a shared mount is a containment failure — every
@@ -586,14 +586,16 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
     """
     import sys
 
-    from terok.lib.integrations.executor import scan_leaked_credentials
+    from terok.lib.integrations.executor import AgentRoster, scan_leaked_credentials
 
     from ..core.config import is_claude_oauth_exposed, is_codex_oauth_exposed
     from ..util.ansi import bold, red, supports_color, yellow
 
-    if mounts_dir in _approved_mounts:
+    roster = roster or AgentRoster.shared()
+    approval = mounts_dir, tuple(m.host_dir for m in roster.mounts if m.credential_file)
+    if approval in _approved_mounts:
         return
-    leaked = scan_leaked_credentials(mounts_dir)
+    leaked = scan_leaked_credentials(mounts_dir, roster=roster)
     color = supports_color()
 
     def _block(paint: Callable[[str, bool], str], text: str) -> None:
@@ -634,7 +636,7 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
                 "Run `terok vault clean` to remove them, or pass --yes to launch anyway."
             ),
         )
-        _approved_mounts.add(mounts_dir)
+        _approved_mounts.add(approval)
 
 
 # ---------- Clone-cache workspace seeding ----------
@@ -706,6 +708,9 @@ class TaskEnvironment:
     agent_config_dir: Path | None = None
     """Prepared task instructions and wrappers for executor-managed mounts."""
 
+    roster: AgentRoster | None = None
+    """Mount layout of the image chosen for this launch."""
+
     def materialize(self) -> tuple[dict, list[VolumeSpec], EgressProjection, BrokerContext]:
         """Create the environment, volumes, and egress configuration for the task.
 
@@ -770,7 +775,7 @@ class TaskEnvironment:
             _check_project_credentials_present(project)
         vault_transport = vault_transport_for(project.services_mode)
 
-        roster = AgentRoster.load()
+        roster = self.roster or AgentRoster.load()
         enabled_patch_providers, disabled_patch_providers = _vault_patch_provider_sets(
             roster, vault_bypass=vault_bypass
         )
@@ -829,7 +834,7 @@ class TaskEnvironment:
         # then the launch-time hint for a default agent the task cannot authenticate.
         if not vault_bypass:
             oauth_skipped = _apply_claude_oauth_overrides(env)
-            _confirm_leaked_credentials(mounts_dir)
+            _confirm_leaked_credentials(mounts_dir, roster)
             _warn_unready_default_agent(
                 env,
                 roster,
@@ -850,8 +855,13 @@ def build_task_env_and_volumes(
     *,
     provider: str | None = None,
     agent_config_dir: Path | None = None,
+    roster: AgentRoster | None = None,
 ) -> tuple[dict, list[VolumeSpec], EgressProjection, BrokerContext]:
     """Shim around [`TaskEnvironment.materialize`][terok.lib.orchestration.environment.TaskEnvironment.materialize]."""
     return TaskEnvironment(
-        project, task_id, provider_override=provider, agent_config_dir=agent_config_dir
+        project,
+        task_id,
+        provider_override=provider,
+        agent_config_dir=agent_config_dir,
+        roster=roster,
     ).materialize()

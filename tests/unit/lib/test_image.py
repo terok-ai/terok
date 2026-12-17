@@ -5,12 +5,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
 from terok_executor import ImageSet
 
 from terok.lib.core.config import build_dir
+from terok.lib.integrations.executor import ImageBuilder
 from terok.lib.orchestration.image import build_images, generate_dockerfiles
+from terok.lib.util.confirm import ASSUME_YES_ENV
 from tests.test_utils import mock_git_config, project_env
 from tests.testfs import MOCK_BASE
 
@@ -222,6 +226,32 @@ def test_l1_cli_installs_vibe_with_user_owned_uv() -> None:
         assert "uv tool install --python cpython-3.14+gil mistral-vibe" in after_install
         assert "pipx" not in content.lower()
         assert "PIPX_" not in content
+
+
+@pytest.mark.parametrize("refresh", [True, False])
+def test_postponed_storage_change_never_retags_an_image(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    refresh: bool,
+) -> None:
+    """Without approval neither the shared base nor the project image is replaced."""
+    monkeypatch.delenv(ASSUME_YES_ENV, raising=False)
+    with (
+        image_project("pending"),
+        patch("terok.lib.orchestration.image.project_mounts_dir", return_value=tmp_path),
+        patch.object(
+            ImageBuilder, "storage_transition_warning", return_value="New OpenCode storage"
+        ) as warning,
+        patch.object(ImageBuilder, "build_base") as base,
+        patch("terok.lib.orchestration.image.build_project_image") as project,
+        pytest.raises(SystemExit, match="Build postponed"),
+    ):
+        build_images("pending", agents="opencode", refresh_agents=refresh)
+    warning.assert_called_once_with(tmp_path, ("opencode",), rebuild=refresh)
+    assert "New OpenCode storage" in capsys.readouterr().err
+    base.assert_not_called()
+    project.assert_not_called()
 
 
 def test_build_images_builds_l2() -> None:

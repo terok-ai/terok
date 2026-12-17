@@ -231,6 +231,37 @@ class TestImageDispatch:
         )
 
 
+@pytest.mark.parametrize("accept", [False, True])
+def test_image_build_requires_storage_approval(tmp_path, accept: bool) -> None:
+    """Unattended builders can explicitly accept the switch before retagging L1."""
+    import argparse
+    import os
+
+    from terok.cli.commands.image import dispatch, register
+    from terok.lib.api.agents import ImageBuilder
+    from terok.lib.util.confirm import ASSUME_YES_ENV
+
+    parser = argparse.ArgumentParser()
+    register(parser.add_subparsers(dest="cmd"))
+    argv = ["image", "build", "--rebuild", "--agents", "opencode"]
+    with (
+        patch.dict(os.environ, {ASSUME_YES_ENV: ""}),
+        patch("terok.cli.commands.image.tee_output"),
+        patch("terok.lib.orchestration.image.sandbox_live_mounts_dir", return_value=tmp_path),
+        patch.object(
+            ImageBuilder, "storage_transition_warning", return_value="New OpenCode storage"
+        ),
+        patch.object(ImageBuilder, "build_base") as build,
+    ):
+        if accept:
+            assert dispatch(parser.parse_args([*argv, "--yes"]))
+            build.assert_called_once()
+        else:
+            with pytest.raises(SystemExit, match="Build postponed.*--yes"):
+                dispatch(parser.parse_args(argv))
+            build.assert_not_called()
+
+
 class TestCmdBuild:
     """``_cmd_build`` reads config defaults and delegates to the executor primitive."""
 

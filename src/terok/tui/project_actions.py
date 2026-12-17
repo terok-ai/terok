@@ -34,6 +34,7 @@ from ..lib.api import (
     find_projects_sharing_gate,
     load_project,
 )
+from ..lib.util.confirm import ASSUME_YES_ENV
 from .shell_launch import launch_login
 
 #: Prompt shown to the user after a suspended-TUI subprocess exits — the
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
 
     from ..lib.api import AuthSession
     from .console_log import ConsoleLogEntry
+    from .screens import ConfirmDestructiveScreen
     from .text_screens import EditedText
     from .wizard_screens import ProjectReviewScreen
 
@@ -209,6 +211,26 @@ def _snippet_texts(project: ProjectConfig) -> list[EditableText]:
     return snippets
 
 
+async def build_storage_confirmation(
+    project: ProjectConfig, *, rebuild: bool = False
+) -> ConfirmDestructiveScreen | None:
+    """Prepare the confirmation before dispatching a build to a noninteractive worker."""
+    from ..lib.api.agents import AgentRoster, ImageBuilder, check_build_storage
+    from .screens import ConfirmDestructiveScreen
+
+    warning = await asyncio.to_thread(
+        check_build_storage,
+        project,
+        ImageBuilder(project.base_image, family=project.family),
+        AgentRoster.parse_selection(project.agents),
+        rebuild=rebuild,
+        preview=True,
+    )
+    if not warning:
+        return None
+    return ConfirmDestructiveScreen(warning, title="Separate agent storage", confirm_label="Build")
+
+
 class ProjectActionsMixin(_MixinBase):
     """Project infrastructure and shared action helpers for TerokTUI.
 
@@ -250,6 +272,7 @@ class ProjectActionsMixin(_MixinBase):
         title: str,
         refresh: str | None = "project_state",
         on_complete: Callable[[], None] | None = None,
+        env: dict[str, str] | None = None,
     ) -> None:
         """Dispatch a Type-1 action as a captured child process and open its log view.
 
@@ -279,7 +302,9 @@ class ProjectActionsMixin(_MixinBase):
             if on_complete is not None:
                 on_complete()
 
-        entry = self.dispatch_console_action(ref, *args, title=title, on_complete=_finished)
+        entry = self.dispatch_console_action(
+            ref, *args, title=title, on_complete=_finished, env=env
+        )
         self.push_screen(WorkerLogScreen(entry))
 
     async def _launch_terminal_session(
@@ -390,15 +415,34 @@ class ProjectActionsMixin(_MixinBase):
 
     async def action_build_images(self) -> None:
         """Build only L2 project images (reuses existing L0/L1)."""
+        await self._build_project("build", f"Building images for {self.current_project_name}")
+
+    async def _build_project(self, action: str, title: str) -> None:
+        """Postpone without touching the old image unless the operator accepts new storage."""
         if not self.current_project_name:
             self.notify("No project selected.")
             return
         pid = self.current_project_name
-        self._run_console_action(
-            "terok.tui.worker_actions:build",
-            pid,
-            title=f"Building images for {pid}",
-        )
+        try:
+            project = await asyncio.to_thread(load_project, pid)
+            prompt = await build_storage_confirmation(project, rebuild=action != "build")
+        except (OSError, ValueError, SystemExit) as exc:
+            self.notify(f"Cannot prepare build: {exc}", severity="error")
+            return
+
+        def start(confirmed: bool | None) -> None:
+            if confirmed:
+                self._run_console_action(
+                    f"terok.tui.worker_actions:{action}",
+                    pid,
+                    title=title,
+                    env={ASSUME_YES_ENV: "1"} if prompt else None,
+                )
+
+        if prompt:
+            self.push_screen(prompt, start)
+        else:
+            start(True)
 
     async def action_init_ssh(self) -> None:
         """Initialize SSH, offering an editable comment before creating a key."""
@@ -436,26 +480,14 @@ class ProjectActionsMixin(_MixinBase):
 
     async def _action_build_agents(self) -> None:
         """Rebuild from L1 with fresh agents."""
-        if not self.current_project_name:
-            self.notify("No project selected.")
-            return
-        pid = self.current_project_name
-        self._run_console_action(
-            "terok.tui.worker_actions:build_agents",
-            pid,
-            title=f"Rebuilding {pid} from L1 with fresh agents",
+        await self._build_project(
+            "build_agents", f"Rebuilding {self.current_project_name} from L1 with fresh agents"
         )
 
     async def _action_build_full(self) -> None:
         """Rebuild from L0 (no cache)."""
-        if not self.current_project_name:
-            self.notify("No project selected.")
-            return
-        pid = self.current_project_name
-        self._run_console_action(
-            "terok.tui.worker_actions:build_full",
-            pid,
-            title=f"Rebuilding {pid} from L0 (no cache)",
+        await self._build_project(
+            "build_full", f"Rebuilding {self.current_project_name} from L0 (no cache)"
         )
 
     async def _action_project_init(self) -> None:

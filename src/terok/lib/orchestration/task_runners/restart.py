@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 
 from terok.lib.integrations.executor import (
     InputProtocolMismatch,
-    require_image_input_protocol,
     require_task_input_protocol,
 )
 from terok.lib.integrations.sandbox import (
@@ -47,6 +46,7 @@ from ..hooks import run_hook
 from ..ports import assign_web_port, release_web_port
 from ..tasks import container_name, load_task_meta
 from .cli import task_run_cli
+from .config import _task_image
 from .container import (
     _assert_running,
     _podman_start,
@@ -274,10 +274,9 @@ def _warn_container_only_workspace(
 def _preflight_replacement_image(project: ProjectConfig, runtime: ContainerRuntime) -> None:
     """Reject disabled desktop access or obsolete images before recreating a task."""
     _require_wayland_experimental(project.wayland)
-    try:
-        require_image_input_protocol(runtime.image(project_cli_image(project.name)))
-    except RuntimeError as exc:
-        raise SystemExit(str(exc)) from exc
+    _, roster = _task_image(runtime, project.name)
+    if not get_vault_bypass():
+        confirm_leaked_credentials(project, roster)
 
 
 def _preflight_retained_desktop(project: ProjectConfig, cname: str) -> None:
@@ -602,14 +601,10 @@ def _recreate_in_place(
             f"its original prompt.  Create a new task with:\n"
             f'  terok task run {project.name} "<prompt>" --mode headless'
         )
-    # The relaunch applies the cleartext policy and asks about leaked
-    # credentials; both happen here first, so a refusal cannot leave the
-    # task with its container already gone.
+    # Like the replacement image and credential checks, apply the cleartext
+    # policy before a refusal could leave the task without its container.
     if mode == "toad":
         require_cleartext_opt_in(get_public_host().base, what="The task web link, token included,")
-    if not get_vault_bypass():
-        confirm_leaked_credentials(project)
-
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))
     _warn_container_only_workspace(project, task_id, inspection)

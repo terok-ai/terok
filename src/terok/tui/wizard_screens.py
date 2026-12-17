@@ -997,12 +997,19 @@ class InitProgressScreen(ModalScreen[InitOutcome]):
             get_project,
             summarize_ssh_init,
         )
+        from ..lib.util.confirm import ASSUME_YES_ENV
+        from .project_actions import build_storage_confirmation
 
         log = self.query_one("#wizard-init-log", RichLog)
         self._ssh_continue = asyncio.Event()
 
         try:
             project = get_project(self._project_name)
+            prompt = await build_storage_confirmation(project.config)
+            if prompt and not await self.app.push_screen_wait(prompt):
+                log.write("Build postponed. Existing images and agent data are unchanged.")
+                self._outcome = InitOutcome.DECLINED
+                return
             # Step 1: SSH
             self._mark("ssh", "running")
             suggestion = await asyncio.to_thread(project.suggested_ssh_key_comment)
@@ -1057,6 +1064,8 @@ class InitProgressScreen(ModalScreen[InitOutcome]):
                 summarize_ssh_init(result)
 
             subprocess_env = await self._askpass_subprocess_env(project.config)
+            if prompt:
+                subprocess_env = {**(subprocess_env or {}), ASSUME_YES_ENV: "1"}
             self._dispatch_initialization(subprocess_env)
         except (Exception, SystemExit) as exc:
             # Many facade calls (``load_project``, etc.) signal user-
