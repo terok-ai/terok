@@ -116,6 +116,7 @@ nav:
     - Kernel Keyring: kernel-keyring.md
     - SELinux & Socket Transport: selinux.md
     - Login Design: login-design.md
+    - Programs and the API: api.md
 
   - Developer Guide:
     - Contributing: developer.md

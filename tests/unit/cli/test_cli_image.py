@@ -188,18 +188,16 @@ class TestImageDispatch:
             assert dispatch(args) is True
         mock.assert_called_once_with(dry_run=True, assume_yes=True)
 
-    def test_usage_forwards_project_and_json_flags(self) -> None:
-        """``image usage --project X --json`` routes to the usage helper."""
+    def test_usage_forwards_the_project(self) -> None:
+        """``image usage --project X`` routes to the usage helper."""
         import argparse
 
         from terok.cli.commands.image import dispatch
 
-        args = argparse.Namespace(
-            cmd="image", image_cmd="usage", project="myproj", json_output=True
-        )
+        args = argparse.Namespace(cmd="image", image_cmd="usage", project="myproj")
         with patch("terok.cli.commands.image._cmd_usage") as mock:
             assert dispatch(args) is True
-        mock.assert_called_once_with(project_name="myproj", json_output=True)
+        mock.assert_called_once_with(project_name="myproj")
 
     def test_build_dispatch_forwards_flags(self) -> None:
         """``image build --rebuild --sidecar`` routes to the build helper."""

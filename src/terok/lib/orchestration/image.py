@@ -39,6 +39,7 @@ from ..core.config import build_dir
 from ..core.images import project_cli_image, project_dev_image
 from ..core.project_model import ProjectConfig
 from ..core.projects import load_project
+from ..util.logging_utils import warn_user
 
 _MANIFEST_SCHEMA = 1
 _logger = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ class ProjectImage:
             try:
                 staging_step(out_dir)
             except OSError as e:
-                print(f"Warning: could not stage {label}: {e}")
+                warn_user("image", f"could not stage {label}: {e}")
 
         print(f"Generated Dockerfiles in {out_dir}")
 

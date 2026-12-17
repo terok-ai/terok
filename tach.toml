@@ -68,6 +68,7 @@ depends_on = [
     "terok.lib.util.ansi",
     "terok.lib.util.confirm",
     "terok.lib.util.emoji",
+    "terok.lib.util.logging_utils",
     "terok.lib.util.yaml",
     "terok.lib.domain.wizards.new_project",
     "terok.ui_utils.terminal",
@@ -167,6 +168,20 @@ depends_on = [
     "terok.lib.core.config_reference",
     "terok.lib.core.paths",
     "terok.lib.integrations.sandbox",
+]
+
+# The method table for programs — tier 1 of the API (``terok api call``).
+[[modules]]
+path = "terok.lib.api.methods"
+layer = "domain"
+depends_on = [
+    "terok.lib.core.errors",
+    "terok.lib.core.project_model",
+    "terok.lib.core.projects",
+    "terok.lib.core.task_state",
+    "terok.lib.integrations.sandbox",
+    "terok.lib.orchestration.task_runners",
+    "terok.lib.orchestration.tasks",
 ]
 
 [[modules]]
@@ -624,6 +639,12 @@ depends_on = [
     "terok.lib.util.yaml",
 ]
 
+# Errors terok promises to its callers (ApiError subclasses)
+[[modules]]
+path = "terok.lib.core.errors"
+layer = "core"
+depends_on = []
+
 # Image naming conventions
 [[modules]]
 path = "terok.lib.core.images"
@@ -818,6 +839,8 @@ expose = [
     "load_project",
     "normalize_project_name",
     "derive_project",
+    "project_exists",
+    "project_names",
     "require_project_exists",
     "set_project_image_agents",
     "set_project_shield_sets",

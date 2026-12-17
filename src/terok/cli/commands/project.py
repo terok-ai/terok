@@ -24,6 +24,7 @@ from ...lib.api import (
 from ...lib.core.projects import list_projects, load_project, normalize_project_name
 from ...lib.domain.project import make_git_gate
 from ...lib.domain.wizards.new_project import offer_edit_then_init, run_wizard
+from ...lib.util.logging_utils import warn_user
 from ...lib.util.output_capture import tee_output
 from ._completers import complete_project_names as _complete_project_names, set_completer
 from .setup import cmd_project_init, prompt_ssh_key_comment
@@ -465,8 +466,11 @@ def _cmd_gate_sync(args: argparse.Namespace) -> None:
     for line in summarize_gate_sync(res):
         print(line)
     if res.get("cache_error"):
-        print(f"Warning: clone cache refresh failed: {res['cache_error']}")
-        print("New tasks fall back to a full clone until the next successful sync.")
+        warn_user(
+            "gate",
+            f"clone cache refresh failed: {res['cache_error']}; new tasks fall back to "
+            "a full clone until the next successful sync.",
+        )
 
     if pending := res["pending"]:
         _confirm_pending_gate_ops(gate, pending, pre_approved=getattr(args, "destructive", False))

@@ -38,6 +38,7 @@ from ...util.ansi import (
     supports_color as _supports_color,
 )
 from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
+from ...util.logging_utils import warn_user
 from ...util.yaml import load as _yaml_load
 from ..agent_config import resolve_agent_config
 from ..environment import build_task_env_and_volumes, project_mounts_dir
@@ -209,7 +210,7 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
 
     # Unsupported options are reported, not emulated through the prompt.
     for warning in pcfg.warnings:
-        print(f"Warning: {warning}")
+        warn_user("headless", warning)
 
     # Agents without a native instruction flag receive the actual instruction text.
     effective_prompt = request.prompt

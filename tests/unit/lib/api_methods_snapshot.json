@@ -1,0 +1,1510 @@
+{
+  "interface": "terok",
+  "version": "0.1.0",
+  "methods": {
+    "ListProjects": {
+      "description": "Every project terok can load; a broken one is skipped with a warning.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "ListProjectsParameters",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ProjectInfo": {
+            "description": "A project, as clients see it.\n\nAttributes:\n    name: The project's name, which is also its id.\n    description: Free text for people, if the project has one.\n    security_class: ``online`` (tasks reach the upstream themselves) or\n        ``gatekeeping`` (tasks reach only the gate).\n    upstream_url: The repository the project works on.\n    default_branch: The branch tasks start from.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "security_class": {
+                "title": "Security Class",
+                "type": "string"
+              },
+              "upstream_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Upstream Url"
+              },
+              "default_branch": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Default Branch"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "security_class",
+              "upstream_url",
+              "default_branch"
+            ],
+            "title": "ProjectInfo",
+            "type": "object"
+          }
+        },
+        "items": {
+          "$ref": "#/$defs/ProjectInfo"
+        },
+        "type": "array"
+      },
+      "errors": [],
+      "streams": false
+    },
+    "GetProject": {
+      "description": "One project.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "GetProjectParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A project, as clients see it.\n\nAttributes:\n    name: The project's name, which is also its id.\n    description: Free text for people, if the project has one.\n    security_class: ``online`` (tasks reach the upstream themselves) or\n        ``gatekeeping`` (tasks reach only the gate).\n    upstream_url: The repository the project works on.\n    default_branch: The branch tasks start from.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "security_class": {
+            "title": "Security Class",
+            "type": "string"
+          },
+          "upstream_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Url"
+          },
+          "default_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "security_class",
+          "upstream_url",
+          "default_branch"
+        ],
+        "title": "ProjectInfo",
+        "type": "object"
+      },
+      "errors": [
+        "ProjectNotFound"
+      ],
+      "streams": false
+    },
+    "ListTasks": {
+      "description": "Every task of a project, with its live status.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "ListTasksParameters",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "TaskInfo": {
+            "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+            "properties": {
+              "project": {
+                "title": "Project",
+                "type": "string"
+              },
+              "task_id": {
+                "title": "Task Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "created",
+                  "starting",
+                  "init",
+                  "running",
+                  "stopped",
+                  "completed",
+                  "failed",
+                  "deleting",
+                  "not found"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "mode": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Mode"
+              },
+              "container": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Container"
+              },
+              "agent": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Agent"
+              },
+              "workspace": {
+                "title": "Workspace",
+                "type": "string"
+              },
+              "unrestricted": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unrestricted"
+              },
+              "work_status": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Work Status"
+              },
+              "work_message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Work Message"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Exit Code"
+              },
+              "created_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Created At"
+              }
+            },
+            "required": [
+              "project",
+              "task_id",
+              "name",
+              "status",
+              "mode",
+              "container",
+              "agent",
+              "workspace",
+              "unrestricted",
+              "work_status",
+              "work_message",
+              "exit_code",
+              "created_at"
+            ],
+            "title": "TaskInfo",
+            "type": "object"
+          }
+        },
+        "items": {
+          "$ref": "#/$defs/TaskInfo"
+        },
+        "type": "array"
+      },
+      "errors": [
+        "ContainerRuntimeUnavailable",
+        "ProjectNotFound"
+      ],
+      "streams": false
+    },
+    "GetTask": {
+      "description": "One task, with its live status.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ],
+        "title": "GetTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "starting",
+              "init",
+              "running",
+              "stopped",
+              "completed",
+              "failed",
+              "deleting",
+              "not found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Status"
+          },
+          "work_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Message"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "required": [
+          "project",
+          "task_id",
+          "name",
+          "status",
+          "mode",
+          "container",
+          "agent",
+          "workspace",
+          "unrestricted",
+          "work_status",
+          "work_message",
+          "exit_code",
+          "created_at"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
+      },
+      "errors": [
+        "ProjectNotFound",
+        "TaskNotFound"
+      ],
+      "streams": false
+    },
+    "WatchTasks": {
+      "description": "Every task of a project, or of all projects, and again whenever one changes.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          },
+          "interval": {
+            "default": 2.0,
+            "maximum": 60,
+            "minimum": 0.5,
+            "title": "Interval",
+            "type": "number"
+          }
+        },
+        "title": "WatchTasksParameters",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "TaskInfo": {
+            "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+            "properties": {
+              "project": {
+                "title": "Project",
+                "type": "string"
+              },
+              "task_id": {
+                "title": "Task Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "created",
+                  "starting",
+                  "init",
+                  "running",
+                  "stopped",
+                  "completed",
+                  "failed",
+                  "deleting",
+                  "not found"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "mode": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Mode"
+              },
+              "container": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Container"
+              },
+              "agent": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Agent"
+              },
+              "workspace": {
+                "title": "Workspace",
+                "type": "string"
+              },
+              "unrestricted": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unrestricted"
+              },
+              "work_status": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Work Status"
+              },
+              "work_message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Work Message"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Exit Code"
+              },
+              "created_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Created At"
+              }
+            },
+            "required": [
+              "project",
+              "task_id",
+              "name",
+              "status",
+              "mode",
+              "container",
+              "agent",
+              "workspace",
+              "unrestricted",
+              "work_status",
+              "work_message",
+              "exit_code",
+              "created_at"
+            ],
+            "title": "TaskInfo",
+            "type": "object"
+          }
+        },
+        "items": {
+          "$ref": "#/$defs/TaskInfo"
+        },
+        "type": "array"
+      },
+      "errors": [
+        "ContainerRuntimeUnavailable",
+        "ProjectNotFound"
+      ],
+      "streams": true
+    },
+    "CreateTask": {
+      "description": "A new task with a fresh workspace; *name* is generated when omitted.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "CreateTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "starting",
+              "init",
+              "running",
+              "stopped",
+              "completed",
+              "failed",
+              "deleting",
+              "not found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Status"
+          },
+          "work_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Message"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "required": [
+          "project",
+          "task_id",
+          "name",
+          "status",
+          "mode",
+          "container",
+          "agent",
+          "workspace",
+          "unrestricted",
+          "work_status",
+          "work_message",
+          "exit_code",
+          "created_at"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
+      },
+      "errors": [
+        "ProjectNotFound"
+      ],
+      "streams": false
+    },
+    "StartTask": {
+      "description": "Bring a task to running: resume its container, or launch one.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cli",
+                  "toad"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unrestricted"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ],
+        "title": "StartTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "starting",
+              "init",
+              "running",
+              "stopped",
+              "completed",
+              "failed",
+              "deleting",
+              "not found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Status"
+          },
+          "work_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Message"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "required": [
+          "project",
+          "task_id",
+          "name",
+          "status",
+          "mode",
+          "container",
+          "agent",
+          "workspace",
+          "unrestricted",
+          "work_status",
+          "work_message",
+          "exit_code",
+          "created_at"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
+      },
+      "errors": [
+        "CredentialsConfig",
+        "ProjectNotFound",
+        "SetupDowngrade",
+        "SetupRequired",
+        "ShieldSetup",
+        "TaskNotFound",
+        "VaultLocked"
+      ],
+      "streams": false
+    },
+    "StopTask": {
+      "description": "Stop a task's container; *timeout* overrides the project's shutdown grace.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Timeout"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ],
+        "title": "StopTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "starting",
+              "init",
+              "running",
+              "stopped",
+              "completed",
+              "failed",
+              "deleting",
+              "not found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Status"
+          },
+          "work_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Message"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "required": [
+          "project",
+          "task_id",
+          "name",
+          "status",
+          "mode",
+          "container",
+          "agent",
+          "workspace",
+          "unrestricted",
+          "work_status",
+          "work_message",
+          "exit_code",
+          "created_at"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
+      },
+      "errors": [
+        "ProjectNotFound",
+        "TaskNotFound"
+      ],
+      "streams": false
+    },
+    "RestartTask": {
+      "description": "Stop a task's container if it runs, then start it again.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ],
+        "title": "RestartTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "A task, as clients see it.\n\nAttributes:\n    project: The project the task belongs to.\n    task_id: The task's id.\n    name: The task's name for people.\n    status: The task's status, computed from its container and metadata.\n    mode: The interface the container runs; ``None`` before the first start.\n    container: The podman container's name, once the task has a mode.\n    agent: The agent the task runs, if one is recorded.\n    workspace: The host directory of the task's repository checkout.\n    unrestricted: Whether the agent runs without its permission prompts;\n        ``None`` when not yet decided.\n    work_status: What the agent reported doing, if anything.\n    work_message: The agent's own words about it.\n    exit_code: The container's exit code, once it exited.\n    created_at: When the task was created (ISO 8601).",
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "starting",
+              "init",
+              "running",
+              "stopped",
+              "completed",
+              "failed",
+              "deleting",
+              "not found"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Status"
+          },
+          "work_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Message"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "required": [
+          "project",
+          "task_id",
+          "name",
+          "status",
+          "mode",
+          "container",
+          "agent",
+          "workspace",
+          "unrestricted",
+          "work_status",
+          "work_message",
+          "exit_code",
+          "created_at"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
+      },
+      "errors": [
+        "CredentialsConfig",
+        "ProjectNotFound",
+        "SetupDowngrade",
+        "SetupRequired",
+        "ShieldSetup",
+        "TaskNotFound",
+        "VaultLocked"
+      ],
+      "streams": false
+    },
+    "DeleteTask": {
+      "description": "Delete a task: its container, workspace and metadata.",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ],
+        "title": "DeleteTaskParameters",
+        "type": "object"
+      },
+      "result": {
+        "description": "What deleting a task did.\n\nAttributes:\n    task_id: The deleted task.\n    warnings: Cleanup steps that did not complete; the task is gone either way.",
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "warnings"
+        ],
+        "title": "TaskDeletion",
+        "type": "object"
+      },
+      "errors": [
+        "ProjectNotFound",
+        "TaskNotFound"
+      ],
+      "streams": false
+    }
+  },
+  "errors": {
+    "ContainerRuntimeUnavailable": {
+      "description": "podman did not answer, so live task states are unknown; try again.",
+      "exit_code": 1
+    },
+    "CredentialsConfig": {
+      "description": "Global configuration prevents safe access to passphrase sources.",
+      "exit_code": 2
+    },
+    "ExpectedMore": {
+      "description": "A streaming method was called without asking for more than one reply.",
+      "exit_code": 2
+    },
+    "Failed": {
+      "description": "A call failed in a way its method does not name yet.",
+      "exit_code": 1
+    },
+    "InvalidParameter": {
+      "description": "The call's parameters do not match the method's signature.",
+      "exit_code": 2
+    },
+    "MethodNotFound": {
+      "description": "The table has no method of the requested name.",
+      "exit_code": 2
+    },
+    "ProjectNotFound": {
+      "description": "No project of that name.",
+      "exit_code": 1
+    },
+    "SetupDowngrade": {
+      "description": "Newer installed setup cannot be replaced by an older package.",
+      "exit_code": 4
+    },
+    "SetupRequired": {
+      "description": "Setup must complete before an operation may change running tasks.",
+      "exit_code": 3
+    },
+    "ShieldSetup": {
+      "description": "[`Sandbox.run`][terok_sandbox.sandbox.Sandbox.run] refused to launch: shield setup failed for a shielded spec.",
+      "exit_code": 2
+    },
+    "TaskNotFound": {
+      "description": "The project has no task of that id.",
+      "exit_code": 1
+    },
+    "VaultLocked": {
+      "description": "No SQLCipher passphrase resolved \u2014 the DB cannot be opened.",
+      "exit_code": 2
+    }
+  }
+}

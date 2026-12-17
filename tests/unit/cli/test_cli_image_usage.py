@@ -12,7 +12,6 @@ both layers.
 from __future__ import annotations
 
 import argparse
-import json
 import re
 from functools import partial
 from io import StringIO
@@ -133,15 +132,16 @@ class TestRegister:
         assert args.cmd == "image"
         assert args.image_cmd == "usage"
         assert args.project is None
-        assert args.json_output is False
 
     def test_project_flag(self):
         args = _parser().parse_args(["image", "usage", "--project", "myproj"])
         assert args.project == "myproj"
 
-    def test_json_flag(self):
-        args = _parser().parse_args(["image", "usage", "--json"])
-        assert args.json_output is True
+    def test_no_json_flag(self, capsys):
+        """Programs use ``terok api call``; the human command has no JSON mode."""
+        with pytest.raises(SystemExit):
+            _parser().parse_args(["image", "usage", "--json"])
+        assert "unrecognized arguments: --json" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------
@@ -153,18 +153,16 @@ class TestDispatch:
     """Dispatch routes ``image usage`` into the storage-view pipelines."""
 
     def test_overview_mode(self):
-        args = argparse.Namespace(cmd="image", image_cmd="usage", project=None, json_output=False)
+        args = argparse.Namespace(cmd="image", image_cmd="usage", project=None)
         with patch("terok.cli.commands.image._storage_view.cmd_overview") as mock:
             assert dispatch(args) is True
-            mock.assert_called_once_with(json_output=False)
+            mock.assert_called_once_with()
 
     def test_detail_mode_with_project(self):
-        args = argparse.Namespace(
-            cmd="image", image_cmd="usage", project="myproj", json_output=False
-        )
+        args = argparse.Namespace(cmd="image", image_cmd="usage", project="myproj")
         with patch("terok.cli.commands.image._storage_view.cmd_detail") as mock:
             assert dispatch(args) is True
-            mock.assert_called_once_with("myproj", json_output=False)
+            mock.assert_called_once_with("myproj")
 
     def test_ignores_unrelated_commands(self):
         args = argparse.Namespace(cmd="task")
@@ -177,7 +175,7 @@ class TestDispatch:
 
 
 class TestOverviewOutput:
-    """``cmd_overview`` prints a human-readable summary (or JSON)."""
+    """``cmd_overview`` prints a human-readable summary."""
 
     @patch("terok.cli.commands._storage_view.supports_color", return_value=False)
     def test_prints_without_error(self, _color, capsys):
@@ -201,28 +199,6 @@ class TestOverviewOutput:
         output = capsys.readouterr().out
         assert "Grand total" in output
 
-    def test_json_output(self, capsys):
-        with patch(
-            "terok.lib.domain.storage.discover_storage_overview",
-            return_value=_overview_measurements(_make_overview()),
-        ):
-            cmd_overview(json_output=True)
-        data = json.loads(capsys.readouterr().out)
-        assert "global" in data
-        assert "projects" in data
-        assert data["grand_total_bytes"] == 1_700_000_000
-
-    def test_json_projects_use_project_name_key(self, capsys):
-        """Overview JSON uses the renamed project_name field consistently."""
-        with patch(
-            "terok.lib.domain.storage.get_storage_overview",
-            return_value=_make_overview(),
-        ):
-            cmd_overview(json_output=True)
-        data = json.loads(capsys.readouterr().out)
-        assert data["projects"][0]["project_name"] == "proj1"
-        assert "id" not in data["projects"][0]
-
     @patch("terok.cli.commands._storage_view.supports_color", return_value=False)
     def test_text_projects_render_project_names(self, _color, capsys):
         """Overview text renders the project table with project names."""
@@ -237,7 +213,7 @@ class TestOverviewOutput:
             "terok.lib.domain.storage.discover_storage_overview",
             return_value=_overview_measurements(overview),
         ):
-            cmd_overview(json_output=False)
+            cmd_overview()
         output = capsys.readouterr().out
         assert "Projects" in output
         assert "proj1" in output
@@ -366,16 +342,6 @@ class TestDetailOutput:
         assert "myproject" in output
         assert "Project total" in output
 
-    def test_json_output(self, capsys):
-        with patch(
-            "terok.lib.domain.storage.get_project_storage_detail", return_value=_make_detail()
-        ):
-            cmd_detail("myproject", json_output=True)
-        data = json.loads(capsys.readouterr().out)
-        assert data["project_name"] == "myproject"
-        assert "images" in data
-        assert "tasks" in data
-
     @patch("terok.cli.commands._storage_view.supports_color", return_value=False)
     def test_flushes_tasks_and_project_total_before_counting(self, _color):
         """Task rows and private credential counting never hide their labels."""
@@ -438,32 +404,19 @@ class TestDetailOutput:
         total = lines[lines.index(row) + 2]
         _right_edges_align(header, total, ("WORKSPACE", "2.0 MB"), ("OVERLAY", "3.0 KB"))
 
-    @pytest.mark.parametrize("json_output", [False, True])
     @patch("terok.cli.commands._storage_view.supports_color", return_value=False)
-    def test_nonzero_overlays_appear_in_task_rows_and_total(self, _color, json_output, capsys):
-        """Collected overlays stay keyed by task ID in both output formats."""
+    def test_nonzero_overlays_appear_in_task_rows_and_total(self, _color, capsys):
+        """Collected overlays stay keyed by task ID in the task rows and the total."""
         pending = ProjectMeasurements(
             [],
             [StorageMeasurement("j24kk", lambda: (TaskStorageInfo("j24kk", 1000, 20), 3000))],
             lambda: 500,
         )
         with patch("terok.lib.domain.storage.discover_project_storage", return_value=pending):
-            cmd_detail("myproject", json_output=json_output)
+            cmd_detail("myproject")
         output = capsys.readouterr().out
-        if json_output:
-            data = json.loads(output)
-            assert data["tasks"] == [
-                {
-                    "task_id": "j24kk",
-                    "workspace_bytes": 1000,
-                    "agent_config_bytes": 20,
-                    "overlay_bytes": 3000,
-                }
-            ]
-            assert data["total_bytes"] == 4500
-        else:
-            assert f"  j24kk  {'1.0 KB':>10}  {'3.0 KB':>10}" in output.splitlines()
-            assert output.splitlines()[-1] == f"Project total{'4.5 KB':>37}"
+        assert f"  j24kk  {'1.0 KB':>10}  {'3.0 KB':>10}" in output.splitlines()
+        assert output.splitlines()[-1] == f"Project total{'4.5 KB':>37}"
 
     @pytest.mark.parametrize("error", [OSError("unavailable"), KeyboardInterrupt()])
     @pytest.mark.parametrize("credentials", [False, True])

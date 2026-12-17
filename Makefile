@@ -1,4 +1,4 @@
-.PHONY: all lint format test test-unit test-fast ruff-report bandit-report sonar-inputs test-integration test-integration-host test-integration-network test-integration-podman test-integration-map test-matrix ci-map tach lint-imports security docstrings complexity deadcode reuse check install install-dev docs docs-build clean spdx typecheck
+.PHONY: all lint format test test-unit test-fast api-snapshot ruff-report bandit-report sonar-inputs test-integration test-integration-host test-integration-network test-integration-podman test-integration-map test-matrix ci-map tach lint-imports security docstrings complexity deadcode reuse check install install-dev docs docs-build clean spdx typecheck
 
 REPORTS_DIR ?= reports
 COVERAGE_XML ?= $(REPORTS_DIR)/coverage.xml
@@ -102,6 +102,10 @@ test-matrix:
 # Generate CI workflow map (Markdown tables from .github/workflows/*.yml)
 ci-map:
 	uv run python docs/ci_map.py
+
+# Rewrite the method-table snapshot after bumping API_VERSION (refuses without the bump)
+api-snapshot:
+	TEROK_UPDATE_API_SNAPSHOT=1 uv run pytest tests/unit/lib/test_api_methods.py -q -k snapshot
 
 # Check module boundary rules (tach.toml)
 tach:

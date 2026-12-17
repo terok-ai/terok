@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from typing import Any
@@ -385,12 +384,6 @@ def register(
         default=None,
         help="Show only the last N matching lines",
     )
-    t_audit.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Emit raw JSONL (one entry per line) instead of the formatted table",
-    )
 
     t_logs = tsub.add_parser("logs", help="View formatted container logs for a task")
     _add_project_task_args(t_logs)
@@ -650,11 +643,6 @@ def _cmd_task_audit_credentials(project_name: str, task_id: str, args: argparse.
         since=since,
         tail=getattr(args, "tail", None),
     )
-
-    if getattr(args, "json_output", False):
-        for entry in entries:
-            print(json.dumps(entry, separators=(",", ":")))
-        return
 
     rows = list(entries)
     if not rows:
