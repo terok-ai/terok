@@ -2865,10 +2865,10 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" },
+    { name = "terok-executor", git = "https://github.com/electric-sheeple/terok-executor.git?rev=feat%2Fapi-methods" },
+    { name = "terok-sandbox", git = "https://github.com/electric-sheeple/terok-sandbox.git?rev=feat%2Fapi-methods" },
     { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
-    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
+    { name = "terok-util", git = "https://github.com/electric-sheeple/terok-util.git?rev=feat%2Fapi-methods" },
     { name = "textual", extras = ["syntax"], specifier = "~=8.2.8" },
     { name = "textual-serve", specifier = "~=1.1" },
     { name = "unique-namer", specifier = "~=1.6" },
@@ -2925,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a1"
-source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl" }
+version = "0.5.2a2.dev552+g7c4b8e530"
+source = { git = "https://github.com/electric-sheeple/terok-executor.git?rev=feat%2Fapi-methods#7c4b8e5303155bcc38473328ad11105cb094b49d" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2938,27 +2938,11 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
-wheels = [
-    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a1/terok_executor-0.5.2a1-py3-none-any.whl", hash = "sha256:44d6fa7f54b41691f567349a7f3f743d9ecd874a12e801f3d3ee92bbf8762514" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agent-client-protocol", specifier = "~=1.1" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "rich", specifier = "~=15.0" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" },
-    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
-    { name = "tomli-w", specifier = "~=1.2" },
-]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a1"
-source = { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl" }
+version = "0.7.2a2.dev564+g684e16f92"
+source = { git = "https://github.com/electric-sheeple/terok-sandbox.git?rev=feat%2Fapi-methods#684e16f92acfee9208b5c624945b65655164ef79" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2973,26 +2957,6 @@ dependencies = [
     { name = "terok-clearance" },
     { name = "terok-shield" },
     { name = "terok-util" },
-]
-wheels = [
-    { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a1/terok_sandbox-0.7.2a1-py3-none-any.whl", hash = "sha256:db6c6e9c0325ef32a40ebd0003415282beb1c40d5de55ad058661a2524e315c1" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = "~=3.14.3" },
-    { name = "cryptography", specifier = ">=50,<52" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "keyring", specifier = "~=25.7" },
-    { name = "packaging", specifier = "~=26.3" },
-    { name = "platformdirs", specifier = "~=4.12" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "sqlcipher3", specifier = "==0.6.5" },
-    { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
-    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
 ]
 
 [[package]]
@@ -3017,17 +2981,14 @@ requires-dist = [
 
 [[package]]
 name = "terok-util"
-version = "0.5.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.5.1.dev196+g6b8c8262a"
+source = { git = "https://github.com/electric-sheeple/terok-util.git?rev=feat%2Fapi-methods#6b8c8262a65b2ec03a891d1bc40ec42ffb618986" }
 dependencies = [
     { name = "jinja2" },
     { name = "packaging" },
     { name = "platformdirs" },
+    { name = "pydantic" },
     { name = "ruamel-yaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/14/e6cd13dc25a6294ec47581572766bcabf29c1c55ef7ea1f036f719ce6274/terok_util-0.5.0.tar.gz", hash = "sha256:ef8c5823f8ed7e57b1033ce679c08f99bf428d1e85f51f4fd9fa8c49b653aa65", size = 304903, upload-time = "2026-11-17T02:49:29.143Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a3/fd/8861bc8c62e99742e655015b232bff84c62f2fd428366ea270819e7d8a84/terok_util-0.5.0-py3-none-any.whl", hash = "sha256:8ecf4280662645a613c676850747c076a72d806b29e0b20ded2d81ab6d06a619", size = 135151, upload-time = "2026-11-17T02:49:27.939Z" },
 ]
 
 [[package]]
