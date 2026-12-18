@@ -471,6 +471,11 @@ def get_global_hosts_file() -> str:
     return _load_validated().run.hosts_file
 
 
+def get_global_shm_size() -> str | None:
+    """Return the default size of a task's shared memory, or leave it to Podman."""
+    return _load_validated().run.shm_size
+
+
 def get_global_human_name() -> str | None:
     """Return git.human_name from global config, or None if not set."""
     return _load_validated().git.human_name

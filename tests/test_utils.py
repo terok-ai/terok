@@ -155,6 +155,7 @@ def captured_runspec(agent_runner_mock: unittest.mock.Mock) -> Any:
         gpus=kwargs.get("gpus"),
         wayland=kwargs.get("wayland", "none"),
         memory=kwargs.get("memory"),
+        shm_size=kwargs.get("shm_size"),
         cpus=kwargs.get("cpus"),
         caps=tuple(kwargs.get("caps") or ()),
         extra_args=tuple(kwargs.get("extra_args") or ()),

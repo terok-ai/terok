@@ -1959,11 +1959,28 @@ omits the flag, prints a notice, and the task copies the host's file.
 
 ---
 
+## Shared Memory (`run.shm_size`)
+
+Set the size of `/dev/shm` for each task container in `project.yml`:
+
+```yaml
+run:
+  shm_size: 2g
+```
+
+Set the same key in `config.yml` to supply a default for all projects.
+The project value takes precedence. If neither file sets a size, terok
+omits `--shm-size` and Podman uses its own default.
+
+Use a size such as `512m` or `2g`, a byte count, or `0` for no limit.
+Recreate existing task containers to apply a change.
+
+---
+
 ## Custom Podman Flags (`run.podman_args`)
 
 An expert escape hatch for launch flags terok has no dedicated knob
-for — extra env vars, `--add-host` entries, port publishing, shm
-sizing, ulimits:
+for — extra env vars, `--add-host` entries, port publishing, ulimits:
 
 ```yaml
 run:
@@ -1972,7 +1989,6 @@ run:
     - "HTTPS_PROXY=http://host.containers.internal:8118"
     - "--add-host"
     - "my.model.example:10.0.0.5"
-    - "--shm-size=8g"
 ```
 
 The list is appended verbatim to `podman run` — you own the pieces.
