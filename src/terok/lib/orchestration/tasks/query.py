@@ -19,7 +19,13 @@ from ...core.projects import load_project
 from ...core.task_state import TaskState, container_name, effective_status
 from ...core.work_status import read_work_status
 from .identity import is_task_id
-from .meta import _is_safe_id_segment, iter_task_ids, read_task_meta, tasks_meta_dir
+from .meta import (
+    _is_safe_id_segment,
+    iter_task_ids,
+    read_task_meta,
+    tasks_meta_dir,
+    update_task_exit_code,
+)
 
 if TYPE_CHECKING:
     from terok.lib.integrations.sandbox import DnsTier
@@ -206,7 +212,7 @@ def get_task_meta(project_name: str, task_id: str) -> TaskMeta:
             ws_message = ws.message
         except Exception:  # noqa: BLE001 - best-effort; agent-config may not exist yet
             pass
-    return TaskMeta(
+    task = TaskMeta(
         task_id=tid,
         # ``or`` (not the dict default) so a migrated record carrying an
         # empty string still falls back to the path-derived project_name.
@@ -231,6 +237,8 @@ def get_task_meta(project_name: str, task_id: str) -> TaskMeta:
         work_message=ws_message,
         created_at=raw.get("created_at"),
     )
+    settle_run_exit_code(project_name, task, live_state)
+    return task
 
 
 def _get_tasks(project_name: str, reverse: bool = False) -> list[TaskMeta]:
@@ -298,6 +306,35 @@ def get_tasks(project_name: str, reverse: bool = False) -> list[TaskMeta]:
     return _get_tasks(project_name, reverse=reverse)
 
 
+_EXITED_STATES = frozenset({"exited", "stopped"})
+"""Podman states of a container whose process has ended (``stopped`` = not yet cleaned up)."""
+
+_EXIT_READ_TIMEOUT_S = 5.0
+"""Ceiling on reading an ended run's exit code — ``podman wait`` answers at once
+for an ended container, so only one restarted meanwhile ever runs into it."""
+
+
+def settle_run_exit_code(project_name: str, task: TaskMeta, state: str | None) -> None:
+    """Record a headless run's exit code the first time its container is seen ended.
+
+    Nothing waits on an unattended run: its exit code stays with the ended
+    container, and the first status read that sees it copies it into the
+    task metadata (a follow-up clears it again before restarting).  Sets
+    ``task.exit_code`` in place.  Best-effort: an unanswered read leaves the
+    code for the next one.
+    """
+    if task.mode != "run" or state not in _EXITED_STATES or task.exit_code is not None:
+        return
+    from terok.lib.integrations.sandbox import PodmanRuntime
+
+    cname = container_name(project_name, "run", task.task_id)
+    try:
+        task.exit_code = PodmanRuntime().container(cname).wait(timeout=_EXIT_READ_TIMEOUT_S)
+    except (OSError, RuntimeError):  # TimeoutError and a missing podman are OSErrors
+        return
+    update_task_exit_code(project_name, task.task_id, task.exit_code)
+
+
 def get_all_task_states(
     project_name: str,
     tasks: list[TaskMeta],
@@ -314,6 +351,9 @@ def get_all_task_states(
         on storage-lock contention with a concurrent build).  A failure must
         stay distinguishable from "these containers don't exist", or every
         task degrades to "not found" while the runtime is busy (#1134).
+
+    Settles the exit code of every finished headless run it sees, in place
+    on *tasks* — see [`settle_run_exit_code`][terok.lib.orchestration.tasks.query.settle_run_exit_code].
     """
     # Use PodmanRuntime directly: this is a `podman ps` enumeration that
     # doesn't differ across OCI runtimes.
@@ -325,8 +365,9 @@ def get_all_task_states(
     result: dict[str, str | None] = {}
     for t in tasks:
         if t.mode:
-            cname = container_name(project_name, t.mode, str(t.task_id))
-            result[str(t.task_id)] = container_states.get(cname)
+            state = container_states.get(container_name(project_name, t.mode, str(t.task_id)))
+            settle_run_exit_code(project_name, t, state)
+            result[str(t.task_id)] = state
         else:
             result[str(t.task_id)] = None
     return result
@@ -429,5 +470,6 @@ __all__ = [
     "get_task_meta",
     "get_tasks",
     "lookup_container_by_pt",
+    "settle_run_exit_code",
     "task_list",
 ]
