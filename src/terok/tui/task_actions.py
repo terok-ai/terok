@@ -32,7 +32,6 @@ from ..lib.api import (
     task_new,
     task_rename,
     task_run_headless,
-    wait_for_container_exit,
 )
 from .screens import (
     AgentSelectionScreen,
@@ -579,25 +578,6 @@ class TaskActionsMixin(_MixinBase):
             return project_name, "", str(e)
         except Exception as e:
             return project_name, "", str(e)
-
-    def _start_unattended_watcher(self, project_name: str, task_id: str) -> None:
-        """Spawn a background worker that waits for the container to finish
-        and updates task metadata with the exit code."""
-        cname = container_name(project_name, "run", task_id)
-        self.run_worker(
-            lambda: self._unattended_wait_worker(project_name, task_id, cname),
-            name=f"unattended-wait:{project_name}:{task_id}",
-            group="unattended-wait",
-            thread=True,
-            exit_on_error=False,
-        )
-
-    def _unattended_wait_worker(
-        self, project_name: str, task_id: str, cname: str
-    ) -> tuple[str, str, int | None, str | None]:
-        """Background worker: wait for the container to exit and update metadata."""
-        exit_code, error = wait_for_container_exit(cname, project_name, task_id)
-        return project_name, task_id, exit_code, error
 
     # ── Follow-up on completed/failed unattended tasks ──
 
