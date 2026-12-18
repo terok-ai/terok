@@ -37,16 +37,19 @@ def _meta(
     initialized: bool = False,
     work_status: str | None = None,
     web_port: int | None = None,
+    mode: str = "cli",
+    exit_code: int | None = None,
 ) -> TaskMeta:
     """A real ``TaskMeta`` row carrying the live fields the poll reconciles."""
     return TaskMeta(
         task_id=task_id,
-        mode="cli",
+        mode=mode,
         workspace="",
         web_port=web_port,
         container_state=container_state,
         initialized=initialized,
         work_status=work_status,
+        exit_code=exit_code,
     )
 
 
@@ -124,6 +127,27 @@ class TestStateOnlyUpdate:
         _poll(instance, app_mod, [_meta("1")])
         instance.refresh_tasks.assert_not_awaited()
         instance._task_list.refresh_labels.assert_not_called()
+
+
+class TestFinishedRunToast:
+    """A finished unattended run is announced once, when the poll settles its exit code."""
+
+    def test_settled_exit_code_is_announced_once(self) -> None:
+        app_mod, app_class = import_app()
+        instance = _instance(app_class, [_meta("1", mode="run", container_state="running")])
+        instance.notify = mock.Mock()
+        ended = [_meta("1", mode="run", container_state="exited", exit_code=2)]
+        _poll(instance, app_mod, ended)
+        _poll(instance, app_mod, ended)
+        instance.notify.assert_called_once_with("Unattended task 1 failed (exit 2)")
+
+    def test_already_settled_run_stays_quiet(self) -> None:
+        app_mod, app_class = import_app()
+        done = _meta("1", mode="run", container_state="exited", exit_code=0)
+        instance = _instance(app_class, [done])
+        instance.notify = mock.Mock()
+        _poll(instance, app_mod, [_meta("1", mode="run", container_state="exited", exit_code=0)])
+        instance.notify.assert_not_called()
 
 
 class TestProjectGuard:

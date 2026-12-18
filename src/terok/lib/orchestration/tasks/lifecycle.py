@@ -49,7 +49,7 @@ from .meta import (
     write_task_meta,
 )
 from .naming import generate_task_name, sanitize_task_name, validate_task_name
-from .query import TaskMeta, _is_initialized
+from .query import TaskMeta, _is_initialized, settle_run_exit_code
 
 
 def _write_task_readme(task_dir: Path) -> None:
@@ -633,6 +633,7 @@ def task_status(project_name: str, task_id: str, *, verbose: bool = False) -> No
         unrestricted=meta.get("unrestricted"),
         created_at=meta.get("created_at"),
     )
+    settle_run_exit_code(project.name, task, cs)
     status = effective_status(task)
     info = STATUS_DISPLAY.get(status, STATUS_DISPLAY["created"])
 
@@ -654,8 +655,8 @@ def task_status(project_name: str, task_id: str, *, verbose: bool = False) -> No
     if task.unrestricted is not None:
         perm_label = "unrestricted" if task.unrestricted else "restricted"
         print(f"  Permissions:     {perm_label}")
-    if exit_code is not None:
-        print(f"  Exit code:       {exit_code}")
+    if task.exit_code is not None:
+        print(f"  Exit code:       {task.exit_code}")
     if web_port:
         print(f"  Web port:        {web_port}")
     # Work status from agent

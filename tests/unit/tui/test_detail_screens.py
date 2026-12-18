@@ -1712,7 +1712,6 @@ class TestActionSelection:
         instance._last_selected_tasks = {}
         instance.notify = mock.Mock()
         instance._save_selection_state = mock.Mock()
-        instance._start_unattended_watcher = mock.Mock()
         instance.refresh_tasks = mock.AsyncMock()
 
         worker = mock.Mock()
@@ -1726,7 +1725,6 @@ class TestActionSelection:
 
         assert instance._last_selected_tasks.get("proj1") == "123"
         instance._save_selection_state.assert_called_once()
-        instance._start_unattended_watcher.assert_called_once_with("proj1", "123")
         instance.refresh_tasks.assert_awaited_once()
 
 

@@ -1957,7 +1957,14 @@ if _HAS_TEXTUAL:
                 for tm in task_list.tasks:
                     before = (tm.status, tm.work_status, tm.web_port)
                     was = tm.container_state
+                    unsettled = tm.exit_code is None
                     tm.adopt_live_state(fresh_by_id[tm.task_id])
+                    # The poll settles a finished unattended run's exit code;
+                    # announce it once, whenever it happened.
+                    if unsettled and tm.exit_code is not None:
+                        self.notify(
+                            f"Unattended task {tm.task_id} {tm.status} (exit {tm.exit_code})"
+                        )
                     if (tm.status, tm.work_status, tm.web_port) != before:
                         changed = True
                     if (
@@ -2011,22 +2018,6 @@ if _HAS_TEXTUAL:
                 elif task_id:
                     self._focus_task_after_creation(project_name, task_id)
                     self.notify(f"Unattended task {task_id} started for {project_name}")
-                    self._start_unattended_watcher(project_name, task_id)
-                if project_name == self.current_project_name:
-                    await self.refresh_tasks()
-                return
-
-            if worker.group == "unattended-wait":
-                result = worker.result
-                if not result:
-                    return
-                project_name, task_id, exit_code, error = result
-                if error:
-                    self.notify(f"Unattended watcher error for task {task_id}: {error}")
-                elif exit_code == 0:
-                    self.notify(f"Unattended task {task_id} completed successfully")
-                else:
-                    self.notify(f"Unattended task {task_id} failed (exit {exit_code})")
                 if project_name == self.current_project_name:
                     await self.refresh_tasks()
                 return
@@ -2040,7 +2031,6 @@ if _HAS_TEXTUAL:
                     self.notify(f"Follow-up error: {error}")
                 else:
                     self.notify(f"Follow-up started for task {task_id}")
-                    self._start_unattended_watcher(project_name, task_id)
                 if project_name == self.current_project_name:
                     await self.refresh_tasks()
                 return
