@@ -41,6 +41,82 @@ class _RoutingHost(App[None]):
         self.push_screen(KeyRoutingScreen())
 
 
+class TestMatrixLayout:
+    """Keep the selection and grid legible as the viewport changes."""
+
+    @pytest.mark.asyncio
+    async def test_scroll_follows_cursor_but_status_stays_put(self, monkeypatch):
+        """The selection stays on screen even when the last key is many rows away."""
+        routing = KeyRouting(
+            keys=tuple(SimpleNamespace(id=i, comment=f"key-{i}") for i in range(40)),
+            projects=("alpha", "beta"),
+            links=frozenset({("beta", 39)}),
+        )
+        monkeypatch.setattr(key_routing_screen, "load_key_routing", lambda: routing)
+        app = _RoutingHost()
+        async with app.run_test(size=(60, 12)) as pilot:
+            matrix = app.screen.query_one(RoutingMatrix)
+            assert matrix.show_vertical_scrollbar
+            assert not matrix.show_horizontal_scrollbar
+            status = matrix.query_one(".matrix-status", Static)
+            assert status.region.bottom == app.size.height
+            assert "key-0  ↔  alpha" in status.render_line(0).text
+
+            matrix.action_move(38, 0)
+            await pilot.press("down", "right")
+            assert matrix.scroll_y == matrix.max_scroll_y > 0
+            assert status.region.bottom == app.size.height
+            assert "key-39  ↔  beta   [linked]" in status.render_line(0).text
+
+            await pilot.resize_terminal(26, 12)
+            assert matrix.show_horizontal_scrollbar
+            assert matrix.scroll_y == matrix.max_scroll_y > 0
+            assert matrix.scroll_x == matrix.max_scroll_x > 0
+            assert status.region.bottom == app.size.height - matrix.scrollbar_size_horizontal
+            assert "key-39 ↔ beta [●]" in status.render_line(0).text
+
+    @pytest.mark.asyncio
+    async def test_resize_reserves_scope_cells_before_truncating_names(self, monkeypatch):
+        """Only a grid that cannot fit a 20-cell key label scrolls horizontally."""
+        name = "a-name-longer-than-twenty-four-characters"
+        routing = KeyRouting(
+            keys=(SimpleNamespace(id=1, comment=name),),
+            projects=tuple(f"p{i}" for i in range(10)),
+            links=frozenset(),
+        )
+        monkeypatch.setattr(key_routing_screen, "load_key_routing", lambda: routing)
+        app = _RoutingHost()
+        async with app.run_test(size=(90, 24)) as pilot:
+            matrix = app.screen.query_one(RoutingMatrix)
+            grid = matrix.query_one(".matrix-grid", Static)
+            assert grid.render_line(1).text.startswith(name + " ·")
+
+            await pilot.resize_terminal(60, 24)
+            row = grid.render_line(1).text
+            assert row.index(" ·") == matrix.scrollable_size.width - 30
+            assert "… ·" in row
+            assert not matrix.show_horizontal_scrollbar
+
+            await pilot.resize_terminal(50, 24)
+            assert grid.render_line(1).text.index(" ·") == 20
+            assert not matrix.show_horizontal_scrollbar
+
+            await pilot.resize_terminal(40, 24)
+            assert grid.render_line(1).text.index(" ·") == 20
+            assert grid.size.height == 2
+            assert matrix.show_horizontal_scrollbar
+            matrix.action_move(0, 9)
+            await pilot.pause()
+            assert matrix.scroll_x == matrix.max_scroll_x > 0
+            matrix.action_move(0, -9)
+            await pilot.pause()
+            assert matrix.scroll_x == 0
+
+            await pilot.resize_terminal(90, 24)
+            assert not matrix.show_horizontal_scrollbar
+            assert grid.render_line(1).text.startswith(name + " ·")
+
+
 @pytest.fixture
 def mint_calls(monkeypatch):
     """Serve one routed key and record every project passed to the minting API."""
