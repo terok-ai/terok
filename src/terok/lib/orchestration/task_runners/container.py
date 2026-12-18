@@ -418,6 +418,7 @@ def _run_container(
                 gpus=project.gpus,
                 wayland=project.wayland,
                 memory=project.memory,
+                shm_size=project.shm_size,
                 cpus=project.cpus,
                 caps=("perfmon",) if project.perf else None,
                 unrestricted="TEROK_UNRESTRICTED" in env,

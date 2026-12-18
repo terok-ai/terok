@@ -96,6 +96,8 @@ class ProjectConfig(BaseModel):
     shutdown_timeout: int = 10
     memory: str | None = None
     """Podman ``--memory`` value from ``run.memory`` in project.yml."""
+    shm_size: str | None = None
+    """Size of ``/dev/shm`` from ``run.shm_size`` (project overrides global)."""
     cpus: str | None = None
     """Podman ``--cpus`` value from ``run.cpus`` in project.yml."""
     gpus: str | bool | list[str] | None = None

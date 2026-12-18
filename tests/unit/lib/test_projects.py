@@ -96,6 +96,32 @@ def test_aslr_control_reaches_sandbox(
         assert make_sandbox_config().aslr_control is bool(global_value)
 
 
+@pytest.mark.parametrize(
+    "global_value, project_value, expected",
+    [
+        (None, None, None),
+        ("512m", None, "512m"),
+        (None, "2g", "2g"),
+        ("512m", "2g", "2g"),
+        ("512m", "0", "0"),
+        ("512m", "", "512m"),
+    ],
+)
+def test_shm_size_resolves_project_then_global_then_podman(
+    tmp_path: Path, global_value: str | None, project_value: str | None, expected: str | None
+) -> None:
+    """A project can override the default, including with an explicit zero."""
+    global_config = tmp_path / "config.yml"
+    global_config.write_text("" if global_value is None else f"run:\n  shm_size: {global_value}\n")
+    yaml = project_yaml("shm-test")
+    if project_value is not None:
+        yaml += f"run:\n  shm_size: {project_value}\n"
+    with project_env(
+        yaml, project_name="shm-test", extra_env={"TEROK_CONFIG_FILE": str(global_config)}
+    ):
+        assert load_project("shm-test").shm_size == expected
+
+
 @pytest.mark.parametrize("global_value", [None, "image"])
 @pytest.mark.parametrize("project_value", [None, "none", "image"])
 def test_hosts_file_reaches_sandbox(

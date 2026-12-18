@@ -1025,6 +1025,7 @@ class TestRunContainer:
         p.isolation = "shared"
         p.is_sealed = False
         p.memory = None
+        p.shm_size = None
         p.cpus = None
         p.nested_containers = False
         p.perf = False
@@ -1244,9 +1245,10 @@ class TestRunContainer:
         assert spec.command == ("bash", "-lc", "toad --serve")
 
     def test_resource_limits_from_project(self) -> None:
-        """memory and cpus flow from ProjectConfig to RunSpec."""
+        """Resource limits flow from ProjectConfig to RunSpec."""
         project = self._make_project()
         project.memory = "4g"
+        project.shm_size = "512m"
         project.cpus = "2.0"
         with (
             patch(
@@ -1266,6 +1268,7 @@ class TestRunContainer:
 
         spec = captured_runspec(sandbox_factory)
         assert spec.memory == "4g"
+        assert spec.shm_size == "512m"
         assert spec.cpus == "2.0"
 
     def test_resource_limits_default_none(self) -> None:
@@ -1291,6 +1294,7 @@ class TestRunContainer:
 
         spec = captured_runspec(sandbox_factory)
         assert spec.memory is None
+        assert spec.shm_size is None
         assert spec.cpus is None
 
     def test_krun_cpus_annotation_emitted_with_rounding(self) -> None:
@@ -1858,6 +1862,7 @@ class TestLaunchPreparedIdentity:
         p.isolation = "shared"
         p.is_sealed = False
         p.memory = None
+        p.shm_size = None
         p.cpus = None
         p.nested_containers = False
         p.perf = False
