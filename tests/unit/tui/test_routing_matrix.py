@@ -1,23 +1,20 @@
 # SPDX-FileCopyrightText: 2026 Jiri Vyskocil
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the RoutingMatrix widget's cursor, intents, and rendering.
-
-The widget is constructed without Textual's app machinery (``__new__``
-plus mocked ``refresh``/``post_message``) so the pure grid logic can be
-exercised in isolation.
-"""
+"""Tests for the RoutingMatrix widget's cursor, intents, and rendering."""
 
 from __future__ import annotations
 
 from unittest import mock
 
 import pytest
+from rich.cells import cell_len
+from textual.app import App
 
 from terok.tui.widgets.routing_matrix import (
+    MatrixKey,
     RoutingMatrix,
     _clamp,
-    _pad,
     _truncate,
 )
 
@@ -25,15 +22,9 @@ from terok.tui.widgets.routing_matrix import (
 @pytest.fixture()
 def matrix():
     """A matrix pre-loaded with two keys, three scopes, and one link."""
-    m = RoutingMatrix.__new__(RoutingMatrix)
-    m._keys = []
-    m._scopes = []
-    m._links = set()
-    m._row = 0
-    m._col = 0
-    m.refresh = mock.Mock()
+    m = RoutingMatrix()
+    m._update_cursor = mock.Mock()
     m.post_message = mock.Mock()
-    from terok.tui.widgets.routing_matrix import MatrixKey
 
     m.set_routing(
         [MatrixKey(1, "tk-main:foo"), MatrixKey(2, "tk-main:bar")],
@@ -62,10 +53,6 @@ class TestHelpers:
         """Short-enough labels pass through untouched."""
         assert _truncate("ab", 4) == "ab"
 
-    def test_pad_left_justifies(self):
-        """Pad fills to width on the right."""
-        assert _pad("a", 3) == "a  "
-
 
 class TestCursor:
     """Cursor movement stays within the grid and repaints."""
@@ -82,9 +69,8 @@ class TestCursor:
 
     def test_move_refreshes(self, matrix):
         """Every move triggers a repaint."""
-        matrix.refresh.reset_mock()
         matrix.action_move(1, 0)
-        matrix.refresh.assert_called_once()
+        matrix._update_cursor.assert_called_once()
 
 
 class TestIntents:
@@ -122,39 +108,60 @@ class TestIntents:
 class TestRender:
     """The rendered grid shows the right glyphs and labels."""
 
+    def test_wide_key_labels_align_with_the_header(self, matrix):
+        """A double-width character takes two of the available terminal cells."""
+        label = "界" * 11
+        matrix.set_routing([MatrixKey(1, label)], ["foo"], set())
+        header, row = matrix._render_grid().plain.splitlines()
+        assert cell_len(row.split("·")[0]) == header.index("1")
+        assert "…" in row
+
     def test_shows_linked_and_empty_glyphs(self, matrix):
         """A wired cell renders ●; the rest render ·."""
-        plain = matrix.render().plain
+        plain = matrix._render_grid().plain
         assert "●" in plain
         assert "·" in plain
 
     def test_lists_key_labels_and_legend(self, matrix):
         """Key labels and the numbered scope legend both appear."""
-        plain = matrix.render().plain
-        assert "tk-main:foo" in plain
-        assert "1=foo" in plain
+        assert "tk-main:foo" in matrix._render_grid().plain
+        assert "1=foo" in matrix._render_legend().plain
 
-    def test_legend_sits_above_the_numeric_header(self, matrix):
+    @pytest.mark.asyncio
+    async def test_legend_sits_above_the_numeric_header(self):
         """Scope names lead; the numeric header follows them."""
-        lines = [line for line in matrix.render().plain.splitlines() if line.strip()]
-        assert "1=foo" in lines[0]
+        app = App()
+        matrix = RoutingMatrix()
+        matrix.set_routing([], ["foo"], set())
+        async with app.run_test() as pilot:
+            await app.mount(matrix)
+            await pilot.pause()
+            assert "1=foo" in matrix._legend.render_line(0).text
+            assert matrix._legend.region.bottom == matrix._grid.region.y
+            assert matrix._grid.render_line(0).text.strip() == "1"
 
     def test_status_line_echoes_cursor(self, matrix):
         """The status line names the cursor cell and its link state."""
         matrix._row, matrix._col = 1, 1
-        plain = matrix.render().plain
-        assert "bar" in plain
-        assert "linked" in plain
+        assert matrix._render_status(80).plain == "tk-main:bar  ↔  bar   [linked]"
+
+    def test_long_names_share_the_status_line(self, matrix):
+        """Neither name pushes the other or the link state out of view."""
+        matrix.set_routing([MatrixKey(1, "key" * 20)], ["scope" * 20], set())
+        status = matrix._render_status(40)
+        assert status.cell_len == 40
+        assert "…  ↔  scope" in status.plain
+        assert status.plain.endswith("[not linked]")
 
     def test_default_link_has_distinct_marker_and_status(self, matrix):
         """Default routing is shown independently of the key's label."""
         matrix.set_routing(matrix._keys, matrix._scopes, matrix._links, {"bar": 2})
         matrix._row, matrix._col = 1, 1
         assert "*" in matrix._render_row(1, matrix._keys[1]).plain
-        assert "default — offered first" in matrix._render_status().plain
+        assert "default — offered first" in matrix._render_status(80).plain
         assert "* default" in matrix._render_legend().plain
 
     def test_empty_projects_message(self, matrix):
         """With no columns the widget says so instead of rendering a grid."""
         matrix.set_routing([], [], set())
-        assert "No projects" in matrix.render().plain
+        assert "No projects" in matrix._render_legend().plain

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from textual import screen
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal
 from textual.widgets import Footer, ListItem, ListView, SelectionList, Static
 from textual.widgets.selection_list import Selection
 
@@ -229,7 +229,7 @@ class KeyRoutingScreen(_BaseRoutingScreen):
     CSS = """
     KeyRoutingScreen { layout: vertical; background: $background; }
     #kr-header { height: 1; background: $primary; color: $text; padding: 0 1; }
-    #kr-hint { height: auto; color: $text-muted; padding: 0 1; }
+    #kr-hint { height: auto; max-height: 33%; color: $text-muted; padding: 0 1; }
     #kr-list { height: 1fr; }
     #kr-keys { width: 40%; border: round $primary; }
     #kr-projects { width: 1fr; border: round $primary; }
@@ -244,8 +244,7 @@ class KeyRoutingScreen(_BaseRoutingScreen):
         """Header, the matrix, and the (initially hidden) list-mode panes."""
         yield Static(" SSH Key Routing", id="kr-header")
         yield Static(_hint(list_mode=False), id="kr-hint")
-        with VerticalScroll(id="kr-matrix"):
-            yield RoutingMatrix()
+        yield RoutingMatrix(id="kr-matrix")
         with Horizontal(id="kr-list"):
             keys = ListView(id="kr-keys")
             keys.border_title = "Keys"
