@@ -93,23 +93,27 @@ class TestActionQuit:
         quit_stub.exit.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_plain_quit_flashes_the_tmux_exit_hint(
+    async def test_plain_quit_releases_the_window_and_flashes_the_hint(
         self, quit_stub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A normal quit leaves the status-line breadcrumb (no-op outside terok tmux)."""
-        flash = MagicMock()
+        """A normal quit unstamps the main window and leaves the status-line breadcrumb."""
+        release, flash = MagicMock(), MagicMock()
+        monkeypatch.setattr(tmux_session, "release_main_window", release)
         monkeypatch.setattr(tmux_session, "flash_exit_hint", flash)
         await TerokTUI.action_quit(quit_stub)
+        release.assert_called_once()
         flash.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_restart_exits_with_sentinel_and_no_hint(
+    async def test_restart_exits_with_sentinel_keeping_the_window(
         self, quit_stub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``restart=True`` skips the hint and exits with the re-exec sentinel."""
-        flash = MagicMock()
+        """``restart=True`` keeps the stamp, skips the hint, and exits with the re-exec sentinel."""
+        release, flash = MagicMock(), MagicMock()
+        monkeypatch.setattr(tmux_session, "release_main_window", release)
         monkeypatch.setattr(tmux_session, "flash_exit_hint", flash)
         await TerokTUI.action_quit(quit_stub, restart=True)
+        release.assert_not_called()
         flash.assert_not_called()
         quit_stub.exit.assert_called_once_with(result=_RESTART_EXIT_RESULT)
 

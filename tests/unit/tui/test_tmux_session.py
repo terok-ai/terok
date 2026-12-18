@@ -129,6 +129,26 @@ class TestStampMainWindow:
         assert fake.calls[-1] == ["tmux", "set-option", "-w", "-t", "@2", "@terok-main", "1"]
 
 
+class TestReleaseMainWindow:
+    """A quitting TUI unstamps its own window so a resume revives a fresh one."""
+
+    def test_unsets_stamp_on_own_window(
+        self, inside_terok_tmux: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The stamp is unset on the window holding this process's pane."""
+        fake = FakeTmux().install(monkeypatch)
+        tmux_session.release_main_window()
+        assert fake.calls == [["tmux", "set-option", "-w", "-t", "%7", "-u", "@terok-main"]]
+
+    def test_noop_in_users_own_tmux(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A user's own tmux is never touched."""
+        monkeypatch.setenv("TMUX", "/tmp/terok-testing/tmux-1000/default,42,0")
+        monkeypatch.setenv("TMUX_PANE", "%7")
+        fake = FakeTmux().install(monkeypatch)
+        tmux_session.release_main_window()
+        assert fake.calls == []
+
+
 class TestSessionMarkerArgs:
     """The ``-e`` marker is only offered on a tmux new enough to accept it."""
 
