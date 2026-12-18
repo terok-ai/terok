@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12, <3.16"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2799,7 +2799,6 @@ wheels = [
 [[package]]
 name = "terok"
 source = { editable = "." }
-default-groups = ["dev", "test"]
 dependencies = [
     { name = "argcomplete" },
     { name = "jinja2" },
@@ -2865,8 +2864,8 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
-    { name = "terok-executor", git = "https://github.com/sliwowitz/terok-executor?rev=feat%2Fshm-size" },
-    { name = "terok-sandbox", git = "https://github.com/sliwowitz/terok-sandbox?rev=feat%2Fshm-size" },
+    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a2/terok_executor-0.5.2a2-py3-none-any.whl" },
+    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a2/terok_sandbox-0.7.2a2-py3-none-any.whl" },
     { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
     { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
     { name = "textual", extras = ["syntax"], specifier = "~=8.2.8" },
@@ -2925,8 +2924,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a2.dev552+g04f28b946"
-source = { git = "https://github.com/sliwowitz/terok-executor?rev=feat%2Fshm-size#04f28b9461cfbdec6feae84468a2b80958208777" }
+version = "0.5.2a2"
+source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a2/terok_executor-0.5.2a2-py3-none-any.whl" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2938,11 +2937,27 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a2/terok_executor-0.5.2a2-py3-none-any.whl", hash = "sha256:7056b0e5c74242179a43437406c7e6492b6411d33ec9495511d5a350e4e5c647" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agent-client-protocol", specifier = "~=1.1" },
+    { name = "jinja2", specifier = "~=3.1" },
+    { name = "prompt-toolkit", specifier = "~=3.0" },
+    { name = "pydantic", specifier = "~=2.13" },
+    { name = "rich", specifier = "~=15.0" },
+    { name = "ruamel-yaml", specifier = "==0.19.1" },
+    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a2/terok_sandbox-0.7.2a2-py3-none-any.whl" },
+    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
+    { name = "tomli-w", specifier = "~=1.2" },
+]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a2.dev564+gc61a6f34c"
-source = { git = "https://github.com/sliwowitz/terok-sandbox?rev=feat%2Fshm-size#c61a6f34c0cc60fc65751897040c2f41fdd36e0d" }
+version = "0.7.2a2"
+source = { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a2/terok_sandbox-0.7.2a2-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2957,6 +2972,26 @@ dependencies = [
     { name = "terok-clearance" },
     { name = "terok-shield" },
     { name = "terok-util" },
+]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a2/terok_sandbox-0.7.2a2-py3-none-any.whl", hash = "sha256:f5a5517198380dde12c2af687f75a54907cc6d5b46d23ddf28b9ec021f9f7051" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = "~=3.14.3" },
+    { name = "cryptography", specifier = ">=50,<52" },
+    { name = "jinja2", specifier = "~=3.1" },
+    { name = "keyring", specifier = "~=25.7" },
+    { name = "packaging", specifier = "~=26.3" },
+    { name = "platformdirs", specifier = "~=4.12" },
+    { name = "prompt-toolkit", specifier = "~=3.0" },
+    { name = "pydantic", specifier = "~=2.13" },
+    { name = "ruamel-yaml", specifier = "==0.19.1" },
+    { name = "sqlcipher3", specifier = "==0.6.5" },
+    { name = "terok-clearance", specifier = ">=0.8.3,<0.9.0" },
+    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a1/terok_shield-0.10.1a1-py3-none-any.whl" },
+    { name = "terok-util", specifier = ">=0.5.0,<0.6.0" },
 ]
 
 [[package]]
