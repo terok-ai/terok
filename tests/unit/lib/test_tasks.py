@@ -522,9 +522,14 @@ class TestTask:
             with (
                 _set_state_sequence(mock_runtime, [None, "running"]),
                 mock_git_config(),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.container._agent_runner"
+                ) as sandbox_factory,
             ):
                 task_run_cli(project_name, tid)
 
+            command = captured_runspec(sandbox_factory).command[-1]
+            assert "init-ssh-and-repo.sh && echo __CLI_READY__ && tail" in command
             assert not any(workspace_dir.iterdir())
             agent_mounts = ctx.base / "sandbox-live" / "mounts"
             assert (agent_mounts / "_claude-config" / "settings.json").is_file()
@@ -554,6 +559,44 @@ class TestTask:
             assert meta["ready_at"]
             assert meta["unrestricted"] is True
             assert meta["debug"] is False
+            assert meta["hooks_fired"] == ["pre_start", "post_start", "post_ready"]
+
+    def test_interrupted_first_toad_attach_can_retry_without_reseeding(self, mock_runtime) -> None:
+        """Preparing a web token isn't a successful launch or a second checkout grant."""
+        project_name = "proj_toad_retry"
+        with project_env(
+            f"project:\n  id: {project_name}\n  security_class: online\ngit:\n  upstream_url: {EXAMPLE_UPSTREAM_URL}\n",
+            project_name=project_name,
+            with_config_file=True,
+            clear_env=True,
+        ):
+            task_id = task_new(project_name)
+            container = mock_runtime.container.return_value
+            container.state = None
+            container.running = True
+            container.stream_initial_logs.return_value = True
+            with (
+                mock_git_config(),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad.assign_web_port",
+                    return_value=FAKE_PEER_PORT,
+                ),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad._run_container",
+                    side_effect=[SystemExit("interrupted"), []],
+                ) as launch,
+            ):
+                with pytest.raises(SystemExit, match="interrupted"):
+                    ensure_task_running(project_name, task_id, mode="toad")
+                assert not load_task_meta(project_name, task_id)[0].get("mode")
+                ensure_task_running(project_name, task_id, mode="toad")
+
+            first, retry = launch.call_args_list
+            assert first.kwargs["env"]["TEROK_INITIAL_CLONE"] == "1"
+            assert "TEROK_INITIAL_CLONE" not in retry.kwargs["env"]
+            meta, _ = load_task_meta(project_name, task_id)
+            assert meta["mode"] == "toad"
+            assert meta["web_token"] and meta["ready_at"]
             assert meta["hooks_fired"] == ["pre_start", "post_start", "post_ready"]
 
     @pytest.mark.parametrize("rename_phase", ["port-allocation", "readiness"])

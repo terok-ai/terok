@@ -802,7 +802,9 @@ def test_task_restart_start_failure_falls_back_to_recreate() -> None:
             output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
-        sandbox.return_value.rm.assert_called_once()
+        runtime_mock.container.assert_called_with(container.id)
+        container.remove_stopped.assert_called_once_with()
+        sandbox.return_value.rm.assert_not_called()
         run_cli.assert_called_once()
 
 

@@ -106,7 +106,7 @@ def task_run_cli(
         task_dir=task_dir,
         # Ensure init runs and then keep the container alive even without a TTY
         # init-ssh-and-repo.sh now prints a readiness marker we can watch for
-        command=["bash", "-lc", "init-ssh-and-repo.sh && echo __CLI_READY__; tail -f /dev/null"],
+        command=["bash", "-lc", "init-ssh-and-repo.sh && echo __CLI_READY__ && tail -f /dev/null"],
         allow_debugger=debug,
         egress=egress,
         broker_context=broker_context,

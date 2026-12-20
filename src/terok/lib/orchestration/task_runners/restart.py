@@ -630,7 +630,14 @@ def _recreate_in_place(
             timeout=0,
             fatal=False,
         )
-    if inspection is not None:
+    if inspection is not None and isinstance(reason, StartFailed):
+        # A concurrent start can win even after the last inspection. Let
+        # the runtime enforce the stopped condition at removal itself.
+        try:
+            runtime.container(inspection.id).remove_stopped()
+        except RuntimeError as exc:
+            raise SystemExit(f"Cannot safely replace {cname}: {exc}") from exc
+    elif inspection is not None:
         _sandbox(project).rm([inspection.id])
     if unrestricted is None:
         unrestricted = meta.get("unrestricted")

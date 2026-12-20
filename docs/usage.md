@@ -932,6 +932,8 @@ or fails to start, the CLI exits with a reason and a suggested remedy. In the
 TUI, restart (`r`) shows the problem; press `R` to recreate or `Esc` to cancel.
 For unattended CLI/Toad runs, `--recreate-if-needed` explicitly allows that
 fallback. `--yes` alone does not. Inspection errors never authorize removal.
+If another process starts the container after a failed start, fallback refuses
+to force-remove it.
 
 After upgrading from images with the old input or workspace initialization
 protocol, rebuild the agent and project images before replacing the container:
@@ -948,6 +950,14 @@ Ordinary restart can resume a compatible sealed container without recreating
 it. Old headless containers cannot safely replay a task-writable
 prompt: create a new headless task with an explicit prompt instead. Legacy prompt
 contents are not promoted into trusted host instructions.
+
+An offline clone or fetch is a warning, not a reason to recreate. Startup stops
+if Git cannot verify a managed remote's fetch and push destinations, or if
+publishing the initial checkout was interrupted. In the latter case, inspect
+the workspace and the original container's `~/.terok-clone-attempted/checkout`
+**before replacing it**. Reconcile the files, then use `rmdir` on the empty
+`.terok-checkout-incomplete` directory in the workspace. Restarting will not
+repeat the clone.
 
 The former workspace **view/copy diff** actions and headless diff statistics have
 been removed. Review agent changes through the git gate; terok does not execute

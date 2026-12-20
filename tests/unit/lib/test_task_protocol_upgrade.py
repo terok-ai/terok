@@ -387,7 +387,8 @@ def test_failed_resume_recreates_sealed_workspace_with_warning(
 
     task.image_protocol.assert_called_once()
     task.container.stop.assert_not_called()
-    task.sandbox.rm.assert_called_once_with([task.container.id])
+    task.container.remove_stopped.assert_called_once_with()
+    task.sandbox.rm.assert_not_called()
     runner = task.cli if mode == "cli" else task.toad
     other = task.toad if mode == "cli" else task.cli
     runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
@@ -395,6 +396,26 @@ def test_failed_resume_recreates_sealed_workspace_with_warning(
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning
     assert "discard" in warning
+
+
+def test_failed_resume_cannot_force_remove_a_late_recovery(upgrade_task: SimpleNamespace) -> None:
+    """The same container can start between the final inspection and removal."""
+    task = upgrade_task
+    task.container.state = "exited"
+    task.container.remove_stopped.side_effect = RuntimeError("container is running")
+    with (
+        patch.object(restart, "_refresh_before_resume"),
+        patch.object(
+            restart, "_start_and_report_restart", side_effect=restart.StartFailed("start failed")
+        ),
+        pytest.raises(SystemExit, match="container is running"),
+    ):
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
+
+    task.container.remove_stopped.assert_called_once_with()
+    task.container.stop.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
 
 
 @pytest.mark.parametrize("state", ["running", "exited"])

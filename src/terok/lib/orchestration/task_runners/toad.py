@@ -165,7 +165,6 @@ def task_run_toad(
     else:
         bind_addr = url_host(public.base.strip("[]"))
 
-    meta["mode"] = "toad"
     meta["unrestricted"] = unrestricted
     meta["debug"] = debug
     meta["web_bind"] = bind_addr
@@ -202,6 +201,11 @@ def task_run_toad(
         egress=egress,
         broker_context=broker_context,
     )
+    # The token must precede launch. The mode records that a container
+    # actually launched, so an interrupted first attach can still retry.
+    meta, _ = load_task_meta(project.name, task_id, "toad")
+    meta["mode"] = "toad"
+    write_task_state(meta_path, meta)
     _apply_shield_policy(project, cname, task_dir, is_restart=False)
     run_hook(
         "post_start",
@@ -241,6 +245,7 @@ def task_run_toad(
         meta_path=meta_path,
     )
 
+    meta, _ = load_task_meta(project.name, task_id, "toad")
     meta["ready_at"] = datetime.now(UTC).isoformat()
     write_task_state(meta_path, meta)
 
