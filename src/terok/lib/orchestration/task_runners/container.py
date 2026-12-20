@@ -11,22 +11,26 @@ and ``_project_runtime_flags`` assemble the podman invocation.
 
 from __future__ import annotations
 
+import fcntl
 import math
 import shlex
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from terok_util import SetupRequiredError
+from terok_util import SetupRequiredError, open_untrusted_directory
 
 from terok.lib.core.config import require_experimental
 from terok.lib.integrations.executor import (
     AgentRunner,
     BuildError,
     EgressProjection,
+    InputProtocolMismatch,
     KrunHost,
+    require_image_input_protocol,
 )
 from terok.lib.integrations.sandbox import (
     DEFAULT_GUEST_SSHD_PORT,
@@ -46,11 +50,12 @@ from terok.lib.integrations.sandbox import (
 from ...core import runtime as _rt
 from ...core.config import make_sandbox_config
 from ...core.egress_sets import BUILT_IN_ORIGIN, USER_ORIGIN, resolve_egress_sets
+from ...core.images import project_cli_image
 from ...core.projects import load_project
 from ...util.ansi import blue as _blue, supports_color as _supports_color, yellow as _yellow
 from ...util.logging_utils import timed_phase
 from ...util.net import git_remote_host
-from ..tasks import dossier_path, tasks_meta_dir
+from ..tasks import dossier_path, task_exists, tasks_meta_dir
 
 if TYPE_CHECKING:
     from terok.lib.integrations.sandbox import ContainerRuntime
@@ -177,6 +182,39 @@ def _podman_start(project: ProjectConfig, cname: str) -> list[str]:
     except RuntimeError as exc:
         raise StartFailed(f"Failed to start container:\n{exc}") from exc
     return warnings
+
+
+@contextmanager
+def _launch_lock(project: ProjectConfig, task_id: str) -> Iterator[None]:
+    """Reserve both interactive modes before reading mode or publishing tokens.
+
+    The task directory, unlike its metadata, isn't replaced on each write.
+    Closing the descriptor releases the reservation even on interruption.
+    """
+    if not task_exists(project.name, task_id):
+        raise SystemExit(f"Unknown task {task_id}")
+    with open_untrusted_directory(project.tasks_root / task_id, create=True) as directory:
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SystemExit(f"Task {project.name}/{task_id}: launch already in progress") from exc
+        yield
+
+
+def _preflight_launch_image(project: ProjectConfig, runtime: ContainerRuntime) -> None:
+    """Validate the image and desktop policy before spending a grant or replacing a container."""
+    _require_wayland_experimental(project.wayland)
+    try:
+        require_image_input_protocol(runtime.image(project_cli_image(project.name)))
+    except InputProtocolMismatch as exc:
+        raise SystemExit(_protocol_remedy(project.name, exc)) from exc
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def _protocol_remedy(project_name: str, error: InputProtocolMismatch) -> str:
+    """Include the exact rebuild command for an obsolete container or image."""
+    return f"{error} Run: terok project build {project_name} --refresh-agents"
 
 
 def _refuse_existing_container(

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from terok_util import write_untrusted_text
 
-from terok.lib.integrations.executor import agent_input_dir, resolve_agent_value
+from terok.lib.integrations.executor import agent_input_dir
 
 from ...core import runtime as _rt
 from ...core.config import get_public_host
@@ -35,7 +35,6 @@ from ...util.ansi import (
 )
 from ...util.logging_utils import timed_phase
 from ...util.net import is_loopback_host, require_cleartext_opt_in, url_host
-from ..agent_config import resolve_agent_config
 from ..environment import build_task_env_and_volumes
 from ..hooks import run_hook
 from ..ports import assign_web_port
@@ -44,8 +43,14 @@ from ..tasks import (
     load_task_meta,
     write_task_state,
 )
-from .config import _apply_unrestricted_env, _prepare_agent_config, _str_to_bool
-from .container import _refuse_existing_container, _repeat_startup_warnings, _run_container
+from .config import _apply_unrestricted_env, _launch_unrestricted, _prepare_agent_config
+from .container import (
+    _launch_lock,
+    _preflight_launch_image,
+    _refuse_existing_container,
+    _repeat_startup_warnings,
+    _run_container,
+)
 from .shield import _apply_shield_policy
 
 if TYPE_CHECKING:
@@ -110,12 +115,22 @@ def task_run_toad(
     """
     project = load_project(project_name)
     validate_host_setup()
+    with _launch_lock(project, task_id):
+        _launch_toad(project, task_id, unrestricted, debug)
+
+
+def _launch_toad(
+    project: ProjectConfig, task_id: str, unrestricted: bool | None, debug: bool
+) -> None:
+    """Prepare the token and launch Toad while holding the task's launch reservation."""
+    project_name = project.name
     _, meta_path = load_task_meta(project.name, task_id, "toad")
 
     cname = container_name(project.name, "toad", task_id)
     # One resolve per launch — vault-expensive under krun.
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
+    _preflight_launch_image(project, runtime)
 
     public = get_public_host()
     require_cleartext_opt_in(public.base, what="The task web link, token included,")
@@ -138,17 +153,7 @@ def task_run_toad(
     env["TOAD_PUBLIC_PORT"] = str(_TOAD_PUBLIC_PORT)
     env["TOAD_INTERNAL_PORT"] = str(_TOAD_INTERNAL_PORT)
 
-    # Resolve unrestricted mode: CLI flag → config → default (True)
-    if unrestricted is None:
-        _effective = resolve_agent_config(
-            project_name,
-            agent_config=project.agent_config,
-            project_root=project.root,
-        )
-        _cfg_val = resolve_agent_value(
-            "unrestricted", _effective, project.default_agent or "claude"
-        )
-        unrestricted = _cfg_val is None or _str_to_bool(_cfg_val)
+    unrestricted = _launch_unrestricted(project, meta, unrestricted)
     if unrestricted:
         _apply_unrestricted_env(env)
 

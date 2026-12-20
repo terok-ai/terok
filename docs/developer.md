@@ -176,10 +176,18 @@ Containers follow podman's own lifecycle, split across the three layers:
   task or resume a stopped container, never replace one. Headless tasks
   cannot be recreated: that would replay their original prompt.
 
+**First interactive launch.** CLI and Toad take the same nonblocking lock
+on the task directory before checking mode or preparing credentials. A retry
+keeps the saved permission choice unless the caller overrides it. The runners
+record mode once the runtime creates the container, before waiting for
+readiness. This lets attach retry an interrupted launch and lets restart
+identify a retained container even when its initialization failed.
+
 **Workspace initialization.** Only task creation issues a seed grant:
 `.workspace-seed-pending` beside the workspace, outside the task's mounts.
-The host consumes it before trying the clone cache, even if no repository
-is configured. A cache miss with a configured repository requests one
+Interactive launch checks the image and credential consent first. The host
+consumes the grant before trying the clone cache, even if no repository is
+configured. A cache miss with a configured repository requests one
 in-container clone into an empty directory. Podman replays the environment
 on restart, so the container records the attempt in its private home
 *before* invoking Git. A failed clone is a warning, not permission to try

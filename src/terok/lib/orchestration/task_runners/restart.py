@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from terok.lib.integrations.executor import (
     InputProtocolMismatch,
-    require_image_input_protocol,
     require_task_input_protocol,
 )
 from terok.lib.integrations.sandbox import (
@@ -43,7 +42,9 @@ from .container import (
     StartFailed,
     _assert_running,
     _podman_start,
+    _preflight_launch_image,
     _print_login_instructions,
+    _protocol_remedy,
     _repeat_startup_warnings,
     _require_wayland_experimental,
     _sandbox,
@@ -220,7 +221,7 @@ def _preflight_recreation(
             "Recreation keeps the host workspace but discards container-only changes.\n"
             f"To replace the container: terok task restart {project.name} {task_id} --recreate"
         )
-    _preflight_replacement_image(project, runtime)
+    _preflight_launch_image(project, runtime)
 
 
 def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
@@ -272,22 +273,6 @@ def _warn_container_only_workspace(
             ),
             file=sys.stderr,
         )
-
-
-def _preflight_replacement_image(project: ProjectConfig, runtime: ContainerRuntime) -> None:
-    """Reject disabled desktop access or obsolete images before recreating a task."""
-    _require_wayland_experimental(project.wayland)
-    try:
-        require_image_input_protocol(runtime.image(project_cli_image(project.name)))
-    except InputProtocolMismatch as exc:
-        raise SystemExit(_protocol_remedy(project.name, exc)) from exc
-    except RuntimeError as exc:
-        raise SystemExit(str(exc)) from exc
-
-
-def _protocol_remedy(project_name: str, error: InputProtocolMismatch) -> str:
-    """Include the exact rebuild command for an obsolete container or image."""
-    return f"{error} Run: terok project build {project_name} --refresh-agents"
 
 
 def _preflight_retained_desktop(project: ProjectConfig, cname: str) -> None:

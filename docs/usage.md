@@ -956,7 +956,7 @@ if Git cannot verify a managed remote's fetch and push destinations, or if
 publishing the initial checkout was interrupted. In the latter case, inspect
 the workspace and the original container's `~/.terok-clone-attempted/checkout`
 **before replacing it**. Reconcile the files, then use `rmdir` on the empty
-`.terok-checkout-incomplete` directory in the workspace. Restarting will not
+`.git/terok-checkout-incomplete` directory in the workspace. Restarting will not
 repeat the clone.
 
 The former workspace **view/copy diff** actions and headless diff statistics have

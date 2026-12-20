@@ -747,6 +747,8 @@ class TaskEnvironment:
         vault_bypass = get_vault_bypass()
         if not vault_bypass:
             _check_project_credentials_present(project)
+            # A declined launch must not consume the one-time checkout grant.
+            _confirm_leaked_credentials(mounts_dir)
         vault_transport = vault_transport_for(project.services_mode)
 
         roster = AgentRoster.load()
@@ -806,11 +808,9 @@ class TaskEnvironment:
         # added by AgentRunner.launch_prepared — it knows the container
         # name (the per-container dir key), this layer does not.
 
-        # Claude OAuth env override + leaked-cred scan with exposed-token filtering,
-        # then the launch-time hint for a default agent the task cannot authenticate.
+        # Apply the Claude override before checking default-agent readiness.
         if not vault_bypass:
             oauth_skipped = _apply_claude_oauth_overrides(env)
-            _confirm_leaked_credentials(mounts_dir)
             _warn_unready_default_agent(
                 env,
                 roster,

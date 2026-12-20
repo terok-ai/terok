@@ -16,7 +16,7 @@ from terok.lib.integrations.sandbox import (
     WaylandMode,
     WaylandRecreationRequired,
 )
-from terok.lib.orchestration.task_runners import restart
+from terok.lib.orchestration.task_runners import container, restart
 from terok.lib.util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
 from tests.testfs import WORKSPACE_ROOT
 
@@ -42,7 +42,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "validate_host_setup"),
         patch.object(restart, "load_task_meta", return_value=(meta, tmp_path / "dossier.json")),
         patch.object(restart, "_validate_restart_preconditions") as preconditions,
-        patch.object(restart, "require_image_input_protocol", create=True) as image_protocol,
+        patch.object(container, "require_image_input_protocol") as image_protocol,
         patch.object(restart, "_print_reach_footer"),
         patch.object(restart, "confirm_leaked_credentials"),
         patch.object(restart, "run_hook"),
