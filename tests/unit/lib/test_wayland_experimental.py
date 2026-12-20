@@ -213,10 +213,10 @@ def test_failed_resume_cannot_fall_back_to_experimental_replacement(
     """An ordinary retained task cannot acquire desktop access through fallback."""
     task = retained_task
     task.project.wayland = mode
-    task.start.side_effect = SystemExit("start failed")
+    task.start.side_effect = restart.StartFailed("start failed")
 
     with pytest.raises(SystemExit, match="requires the experimental flag"):
-        restart.task_restart(task.project.name, "1")
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     task.start.assert_called_once()
     task.stop.assert_not_called()

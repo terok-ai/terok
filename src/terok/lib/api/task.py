@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     )
     from terok.lib.orchestration.task_runners import (
         HeadlessRunRequest as HeadlessRunRequest,
+        RecreationRequired as RecreationRequired,
         ensure_task_running as ensure_task_running,
         task_followup_headless as task_followup_headless,
         task_restart as task_restart,
@@ -88,6 +89,7 @@ _LAZY: dict[str, str] = {
     "DEBUG_BADGE": "terok.lib.core.task_display",
     "GPU_DISPLAY": "terok.lib.core.task_display",
     "HeadlessRunRequest": "terok.lib.orchestration.task_runners",
+    "RecreationRequired": "terok.lib.orchestration.task_runners",
     "LogViewOptions": "terok.lib.domain.task_logs",
     "ModeInfo": "terok.lib.core.task_display",
     "SECURITY_CLASS_DISPLAY": "terok.lib.core.task_display",

@@ -953,7 +953,7 @@ expose = ["run_hook", "HOOK_NAMES"]
 from = ["terok.lib.orchestration.hooks"]
 
 [[interfaces]]
-expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", "ensure_task_running", "task_followup_headless", "HeadlessRunRequest", "DetachedSummary", "resolve_container_uuid", "task_shield_manager"]
+expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", "ensure_task_running", "task_followup_headless", "HeadlessRunRequest", "RecreationRequired", "DetachedSummary", "resolve_container_uuid", "task_shield_manager"]
 from = ["terok.lib.orchestration.task_runners"]
 
 [[interfaces]]

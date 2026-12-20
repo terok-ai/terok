@@ -299,11 +299,18 @@ def register(
         "place; the container is kept as-is even when the project image was "
         "rebuilt — a stale image is warned about, not upgraded)",
     )
-    t_restart.add_argument(
+    replacement = t_restart.add_mutually_exclusive_group()
+    replacement.add_argument(
+        "--recreate-if-needed",
+        action="store_true",
+        help="Allow replacement only if the container is missing, incompatible, or fails to start; "
+        "container-only changes are lost",
+    )
+    replacement.add_argument(
         "--recreate",
         action="store_true",
         help="Recreate the container instead of resuming it, picking up a "
-        "rebuilt project image; the workspace is kept as-is",
+        "rebuilt project image; keeps the host workspace but loses container-only changes",
     )
     t_restart.add_argument(
         "-y",
@@ -739,7 +746,7 @@ def _dispatch_task_sub(args: argparse.Namespace) -> bool:
     elif args.task_cmd == "restart":
         _setup_verdict_or_exit()
         with tee_output("run", project=pid, task_id=tid):
-            task_restart(pid, tid, fresh=args.recreate)
+            task_restart(pid, tid, fresh=args.recreate, recreate_if_needed=args.recreate_if_needed)
     elif args.task_cmd == "followup":
         _setup_verdict_or_exit()
         task_followup_headless(

@@ -638,6 +638,7 @@ terok task logs myproj v9krt --raw        # Raw podman output
 terok task stop myproj v9krt
 terok task restart myproj v9krt             # Resume as-is; warns if the image drifted
 terok task restart myproj v9krt --recreate  # Recreate to pick up a rebuilt image
+terok task restart myproj v9krt --recreate-if-needed  # Opt in to fallback if resume fails
 
 # Stop (or resume) asking about a running task's refused connections —
 # they stay refused and logged; the mute lasts until the task next starts
@@ -926,14 +927,24 @@ paths, including linked ancestor directories. Unsafe paths produce errors rather
 than following links. Shared vendor configuration remains untrusted agent state;
 sharing it is not a security boundary between tasks.
 
-After upgrading from the old writable-input layout, rebuild agent/project images.
-CLI/Toad restart recreates confirmed obsolete containers; inspection failures
-abort restart without removing the container. Host-backed workspaces and shared
-vendor state remain intact. Sealed workspaces live inside the retained container:
-recreation discards unexported changes and prints a warning. This applies to automatic
-upgrades, explicit recreation and failed-resume fallbacks, without extra confirmation
-or a sealed-mode workflow restriction. No automatic workspace export is performed.
-Ordinary restart can still resume a compatible sealed container without recreating
+**Restart keeps the same container.** If the container is missing, incompatible
+or fails to start, the CLI exits with a reason and a suggested remedy. In the
+TUI, restart (`r`) shows the problem; press `R` to recreate or `Esc` to cancel.
+For unattended CLI/Toad runs, `--recreate-if-needed` explicitly allows that
+fallback. `--yes` alone does not. Inspection errors never authorize removal.
+
+After upgrading from images with the old input or workspace initialization
+protocol, rebuild the agent and project images before replacing the container:
+
+```bash
+terok project build myproj --refresh-agents
+terok task restart myproj v9krt --recreate
+```
+
+Recreation keeps host-backed workspaces and shared vendor state. **Sealed
+workspaces live inside the container:** export your work before authorizing
+replacement. Terok warns but does not export uncommitted changes for you.
+Ordinary restart can resume a compatible sealed container without recreating
 it. Old headless containers cannot safely replay a task-writable
 prompt: create a new headless task with an explicit prompt instead. Legacy prompt
 contents are not promoted into trusted host instructions.

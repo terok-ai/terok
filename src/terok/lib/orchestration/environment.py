@@ -14,7 +14,6 @@ concerns (gate server, vault with OAuth/socket/SSH support).
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -210,11 +209,9 @@ def _online_repo_env(
     gate_port: int,
     token_source: Callable[[], str],
 ) -> dict[str, str]:
-    """Repo-access env for an online-class task — clones from upstream directly.
+    """Keep upstream as origin and expose an enabled gate for local checkpoints.
 
-    The gate is used only as an opt-in clone accelerator
-    (``gate.enabled``) when its mirror exists; ``gate.enabled: false``
-    is the escape hatch for hosts that cannot use the gate.  When the
+    An available gate also accelerates the initial clone. When the
     gate is in play it resolves the task's persistent token via
     *token_source*, embeds it in the gate URL, and exposes it via
     ``TEROK_GATE_TOKEN`` for the per-container supervisor to validate.
@@ -640,34 +637,22 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
 # ---------- Clone-cache workspace seeding ----------
 
 
-def _seed_workspace_cache(repo_dir: Path, project_name: str, code_repo: str | None) -> None:
-    """Spend the host-only fresh-workspace grant before attempting cache seeding.
+def _needs_initial_clone(
+    repo_dir: Path, project_name: str, code_repo: str | None, branch: str | None
+) -> bool:
+    """Spend the only fresh-task grant, then try the host cache before requesting a clone."""
+    from terok.lib.integrations.executor import seed_workspace_from_clone_cache
 
-    The container's reset marker is not authority to make host filesystem
-    changes. Old and reused workspaces have no host grant and are never seeded.
-    A failed seed falls back to the normal in-container clone.
-    """
     try:
         (repo_dir.parent / WORKSPACE_SEED_PENDING).unlink()
     except FileNotFoundError:
-        return
+        return False
 
-    try:
-        from terok.lib.integrations.executor import seed_workspace_from_clone_cache
-    except ImportError:
-        return
-
-    try:
-        seed_workspace_from_clone_cache(
-            repo_dir, project_name, origin_url=code_repo, cfg=make_sandbox_config()
-        )
-    except Exception:
-        _logger.warning(
-            "seed_workspace_from_clone_cache failed for project %s at %s",
-            project_name,
-            repo_dir,
-            exc_info=True,
-        )
+    if not code_repo:
+        return False
+    return not seed_workspace_from_clone_cache(
+        repo_dir, project_name, origin_url=code_repo, branch=branch, cfg=make_sandbox_config()
+    )
 
 
 # ---------- Main builder ----------
@@ -740,12 +725,6 @@ class TaskEnvironment:
             use_socket=use_socket,
         )
 
-        # Seed workspace from clone cache (fast-start optimisation).
-        # Only once for tasks with a host-created seed grant. The in-container
-        # init script then does fetch+reset instead of a full git clone.
-        # In sealed mode the seeded dir is podman-cp'd into the container.
-        _seed_workspace_cache(repo_dir, project.name, sec_env.get("CODE_REPO"))
-
         # Pre-resolve git identity using terok's authorship logic so the
         # container has correct GIT_AUTHOR_*/GIT_COMMITTER_* from launch.
         identity = resolve_git_identity(
@@ -782,6 +761,9 @@ class TaskEnvironment:
                 provider=self.provider_override or project.default_provider,
                 agent_config_dir=self.agent_config_dir or task_dir / "agent-config",
                 workspace_host_path=repo_dir,
+                initial_clone=_needs_initial_clone(
+                    repo_dir, project.name, sec_env.get("CODE_REPO"), sec_env.get("GIT_BRANCH")
+                ),
                 code_repo=sec_env.get("CODE_REPO"),
                 clone_from=sec_env.get("CLONE_FROM"),
                 branch=sec_env.get("GIT_BRANCH"),
@@ -814,7 +796,6 @@ class TaskEnvironment:
 
         # terok-specific env vars not covered by the shared assembly
         env["PROJECT_NAME"] = project.name
-        env["GIT_RESET_MODE"] = os.environ.get("TEROK_GIT_RESET_MODE", "none")
         # Forward every sec_env key the spec didn't already consume.  Inverted
         # from a closed allowlist after a leak: each new gate env var added
         # in _security_mode_env_and_volumes had to be redundantly listed here

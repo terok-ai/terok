@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from terok_util import ensure_dir, open_untrusted_directory, sanitize_tty, write_untrusted_text
+from terok_util import ensure_dir, sanitize_tty
 
 from terok.lib.integrations.executor import AgentRunner
 from terok.lib.integrations.sandbox import Sandbox, container_diagnostics, remove_container_state
@@ -95,22 +95,10 @@ def _task_new(project: ProjectConfig, *, name: str | None = None) -> str:
     existing = set(iter_task_ids(meta_dir))
     next_id = _generate_unique_id(existing)
 
+    # Never adopt an orphaned workspace, even if its metadata disappeared.
     ws = tasks_root / next_id
-    ensure_dir(ws)
-
-    workspace_dir = ws / WORKSPACE_DANGEROUS_DIRNAME
-    with open_untrusted_directory(workspace_dir, create=True) as workspace_fd:
-        os.fchmod(workspace_fd, 0o700)
-    marker_path = workspace_dir / ".new-task-marker"
-    write_untrusted_text(
-        marker_path,
-        "# This marker signals that the workspace should be reset to the latest remote HEAD.\n"
-        "# It is created by 'terok task new' and removed by init-ssh-and-repo.sh"
-        " after reset.\n"
-        "# If you see this file in an initialized workspace, something went wrong.\n",
-        encoding="utf-8",
-    )
-
+    ws.mkdir(mode=0o700)
+    (ws / WORKSPACE_DANGEROUS_DIRNAME).mkdir(mode=0o700)
     (ws / WORKSPACE_SEED_PENDING).touch(exist_ok=False)
     _write_task_readme(ws)
 
@@ -138,27 +126,8 @@ def task_new(project_name: str, *, name: str | None = None) -> str:
             If ``None``, a random slug-style name is generated via
             [`generate_task_name`][terok.lib.orchestration.tasks.generate_task_name].
 
-    Workspace Initialization Protocol:
-    ----------------------------------
-    Each task gets its own workspace directory that persists across container
-    runs. When a container starts, the init script (init-ssh-and-repo.sh) needs
-    to know whether this is:
-
-    1. A NEW task that should be reset to the latest remote HEAD
-    2. A RESTARTED task where local changes should be preserved
-
-    We use a marker file (.new-task-marker) to signal intent:
-
-    - task_new() creates the marker in the workspace directory
-    - init-ssh-and-repo.sh checks for the marker:
-      - If marker exists: reset to origin/HEAD, then delete marker
-      - If no marker: fetch only, preserve local state
-    - Subsequent container runs on the same task won't see the marker,
-      so local work is preserved
-
-    This handles edge cases like:
-    - Stale workspace from incompletely deleted previous task with same ID
-    - Ensuring new tasks always start with latest code
+    A one-shot seed grant beside the empty workspace authorizes the first
+    checkout. Nothing inside the workspace can grant initialization.
     """
     return _task_new(load_project(project_name), name=name)
 

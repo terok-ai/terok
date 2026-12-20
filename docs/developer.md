@@ -162,21 +162,31 @@ Containers follow podman's own lifecycle, split across the three layers:
 - **terok** owns tasks (container + workspace + metadata).  The mode
   runners (`task_runners/cli.py`, `toad.py`) only ever *create*;
   everything that brings a container back goes through one ladder in
-  `task_runners/restart.py`: resume the existing container, else
-  recreate it in place through the normal launch path (same names,
-  same task-persistent gate token, config re-read, per-task settings
-  from metadata).
+  `task_runners/restart.py`: resume the existing container or explain
+  why it cannot be resumed. Only explicit authorization allows replacement
+  through the normal launch path (same names, task-persistent gate token,
+  configuration re-read, per-task settings from metadata).
   `task_restart` is the ladder's bounce flavor (stop-if-running first);
   a plain restart resumes the container as-is and an image-ID drift
   probe only *warns* that the image is stale (long-running tasks keep
   their in-container state), while `--recreate` (`fresh=True`) forces
-  the recreate rung to pick up a rebuilt image.  `ensure_task_running`
-  is the attach flavor (a running container is reported, never
-  disturbed).  Headless tasks never take the recreate rung — that would
-  replay their original prompt.
+  replacement to pick up a rebuilt image. `--recreate-if-needed` permits
+  fallback on absence, protocol mismatch or a failed start, not on
+  inspection or policy errors. `ensure_task_running` may launch a new
+  task or resume a stopped container, never replace one. Headless tasks
+  cannot be recreated: that would replay their original prompt.
 
-Invariants: the task workspace is never re-seeded on relaunch (the
-new-task-marker protocol decides), podman is the source of truth for
+**Workspace initialization.** Only task creation issues a seed grant:
+`.workspace-seed-pending` beside the workspace, outside the task's mounts.
+The host consumes it before trying the clone cache, even if no repository
+is configured. A cache miss with a configured repository requests one
+in-container clone into an empty directory. Podman replays the environment
+on restart, so the container records the attempt in its private home
+*before* invoking Git. A failed clone is a warning, not permission to try
+again next start. Neither a workspace file nor a missing `.git` authorizes
+initialization. Recreation issues no new grant.
+
+Podman is the source of truth for
 run state (no running/stopped status is persisted in task metadata —
 only markers such as `exit_code` and `ready_at`), and `task delete`
 is the only teardown of task state.
@@ -212,18 +222,19 @@ vault's SSH signer serves them (see below).
 | `TASK_ID` | executor | Task identifier |
 | `REPO_ROOT` | executor | `/workspace` — init script clone target |
 | `CLAUDE_CONFIG_DIR` | executor | `/home/dev/.claude` |
-| `GIT_RESET_MODE` | executor (terok can override via host `TEROK_GIT_RESET_MODE`) | Workspace reset behavior, default `none` |
 | `TEROK_GIT_AUTHORSHIP` | executor | Maps human/agent identities onto git author/committer (terok's default: `agent-human`) |
 | `HUMAN_GIT_NAME` / `HUMAN_GIT_EMAIL` | executor | Human git identity (from terok config or host git config) |
 | `TEROK_UNRESTRICTED` | executor | `1` when the task runs unrestricted (see permission modes) |
 
-### Conditional variables (security mode)
+### Conditional repository variables
 
 | Variable | When set | Purpose |
 |----------|----------|---------|
 | `CODE_REPO` | Project has an upstream or an active gate | Clone/origin URL — gate URL in gatekeeping mode, upstream in online mode |
+| `TEROK_INITIAL_CLONE` | Fresh task with a repository and no cache seed | Request one clone into an empty workspace |
 | `GIT_BRANCH` | Alongside `CODE_REPO` when a default branch is configured | Target branch |
 | `CLONE_FROM` | Online mode with a usable gate | Gate URL as a faster initial clone source |
+| `GATE_REMOTE_URL` | Online mode with a usable gate | Local checkpoint remote named `gate` |
 | `EXTERNAL_REMOTE_URL` | Relaxed gatekeeping (`gatekeeping.expose_external_remote`) | Upstream URL added as the `external` remote |
 | `TEROK_GATE_TOKEN` | Gate wired | Per-task token the gate server validates |
 
@@ -232,8 +243,8 @@ the workspace starts empty.
 
 ## Security Modes
 
-- **Online** — `CODE_REPO` points at upstream; the gate (if present) only
-  seeds the initial clone.
+- **Online** — `CODE_REPO` points at upstream; the gate (if present)
+  accelerates cloning and accepts checkpoint branches.
 - **Gatekeeping** — `CODE_REPO` points at the gate; pushes land in the
   host-side mirror for human review.
 

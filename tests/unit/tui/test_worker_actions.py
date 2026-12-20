@@ -402,6 +402,22 @@ def test_task_restart_and_stop_delegate_to_facade() -> None:
     m_stop.assert_called_once_with("proj", "tid")
 
 
+def test_restart_refusal_reports_the_reason_without_replacing(capsys) -> None:
+    """Signal the remedy to the viewer without retrying the failed restart."""
+    from terok.lib.api import RecreationRequired
+
+    with (
+        mock.patch(
+            "terok.lib.api.task_restart", side_effect=RecreationRequired("obsolete")
+        ) as restart,
+        pytest.raises(SystemExit) as exc,
+    ):
+        worker_actions.task_restart("proj", "tid")
+    assert exc.value.code == worker_actions.RECREATE_REQUIRED_EXIT
+    assert "obsolete" in capsys.readouterr().out
+    restart.assert_called_once_with("proj", "tid")
+
+
 def test_task_recreate_delegates_with_fresh() -> None:
     """``task_recreate`` forwards to the facade with ``fresh=True`` (recreate rung)."""
     with mock.patch("terok.lib.api.task_restart") as m_restart:

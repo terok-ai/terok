@@ -3,7 +3,7 @@
 
 """Retained task containers cannot resume the obsolete writable-input protocol."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +29,7 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         tasks_root=tmp_path / "tasks",
         shutdown_timeout=10,
         hook_post_stop=None,
+        hook_post_start=None,
         is_sealed=False,
         wayland=WaylandMode.NONE,
     )
@@ -66,16 +67,15 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
 @pytest.mark.parametrize("state", ["running", "exited"])
 @pytest.mark.parametrize("obsolete", ["container-env", "image-label"])
 @pytest.mark.parametrize("configured_sealed", [False, True])
-def test_legacy_interactive_container_is_recreated(
+def test_legacy_interactive_container_requires_explicit_recreation(
     upgrade_task: SimpleNamespace,
     entrypoint,
     mode: str,
     state: str,
     obsolete: str,
     configured_sealed: bool,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Both attach and restart upgrade legacy containers instead of resuming them."""
+    """Plain attach and restart keep legacy containers untouched, including running ones."""
     task = upgrade_task
     task.project.is_sealed = configured_sealed
     task.meta["mode"] = mode
@@ -85,19 +85,17 @@ def test_legacy_interactive_container_is_recreated(
     else:
         task.container.image.labels.return_value = {}
 
-    entrypoint(task.project.name, "1")
-
-    runner = task.cli if mode == "cli" else task.toad
-    other = task.toad if mode == "cli" else task.cli
-    runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
-    other.assert_not_called()
-    task.sandbox.rm.assert_called_once_with([f"{task.project.name}-{mode}-1"])
+    with pytest.raises(restart.RecreationRequired, match="obsolete input protocol") as error:
+        entrypoint(task.project.name, "1")
+    assert f"terok project build {task.project.name} --refresh-agents" in str(error.value)
+    assert f"terok task restart {task.project.name} 1 --recreate" in str(error.value)
+    task.image_protocol.assert_not_called()
+    task.preconditions.assert_not_called()
     task.container.start.assert_not_called()
-    if state == "running":
-        task.container.stop.assert_called_once_with(timeout=0)
-    else:
-        task.container.stop.assert_not_called()
-    assert "container-only workspace changes" not in capsys.readouterr().err
+    task.container.stop.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+    task.toad.assert_not_called()
 
 
 @pytest.mark.parametrize("entrypoint", [restart.ensure_task_running, restart.task_restart])
@@ -164,19 +162,11 @@ def test_current_running_container_is_not_recreated(upgrade_task: SimpleNamespac
     task.toad.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("entrypoint", "fresh"),
-    [
-        (restart.ensure_task_running, False),
-        (restart.task_restart, False),
-        (restart.task_restart, True),
-    ],
-)
+@pytest.mark.parametrize("fresh", [False, True])
 @pytest.mark.parametrize("mode", ["cli", "toad"])
 @pytest.mark.parametrize("state", ["running", "exited"])
 def test_recreation_requires_replacement_image_before_teardown(
     upgrade_task: SimpleNamespace,
-    entrypoint: Callable[..., None],
     fresh: bool,
     mode: str,
     state: str,
@@ -187,10 +177,12 @@ def test_recreation_requires_replacement_image_before_teardown(
     task.container.state = state
     if not fresh:
         task.container.env = {}
-    task.image_protocol.side_effect = RuntimeError("Rebuild replacement image first")
+    task.image_protocol.side_effect = restart.InputProtocolMismatch(
+        "Rebuild replacement image first"
+    )
 
-    with pytest.raises(SystemExit, match="Rebuild replacement image"):
-        entrypoint(task.project.name, "1", **({"fresh": True} if fresh else {}))
+    with pytest.raises(SystemExit, match="Rebuild replacement image.*--refresh-agents"):
+        restart.task_restart(task.project.name, "1", fresh=fresh, recreate_if_needed=not fresh)
 
     task.image_protocol.assert_called_once()
     task.preconditions.assert_not_called()
@@ -215,10 +207,12 @@ def test_failed_resume_preserves_container_when_recreation_is_unsafe(
         patch.object(restart, "_validate_shield_bundle_version"),
         patch.object(restart, "_refresh_shield_tiers"),
         patch.object(restart, "_refresh_clearance_mode"),
-        patch.object(restart, "_start_and_report_restart", side_effect=SystemExit("start failed")),
+        patch.object(
+            restart, "_start_and_report_restart", side_effect=restart.StartFailed("start failed")
+        ),
         pytest.raises(SystemExit, match=expected),
     ):
-        restart.task_restart(task.project.name, "1")
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     assert task.image_protocol.call_count == (0 if mode == "run" else 1)
     task.container.stop.assert_not_called()
@@ -324,7 +318,7 @@ def test_protocol_preflight_reuses_the_resolved_runtime(
         patch.object(restart, "_start_and_report_restart") as resume,
         patch.object(restart, "_recreate_in_place") as recreate,
     ):
-        restart.task_restart(task.project.name, "1")
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     resolve.assert_called_once_with(task.project)
     assert resume.called is not legacy
@@ -333,7 +327,7 @@ def test_protocol_preflight_reuses_the_resolved_runtime(
         task.image_protocol.assert_called_once_with(mock_runtime.image.return_value)
 
 
-@pytest.mark.parametrize("trigger", ["attach", "restart", "fresh"])
+@pytest.mark.parametrize("trigger", ["fallback", "fresh"])
 @pytest.mark.parametrize("mode", ["cli", "toad"])
 @pytest.mark.parametrize("state", ["running", "exited"])
 @pytest.mark.parametrize("configured_sealed", [False, True])
@@ -353,10 +347,9 @@ def test_retained_sealed_workspace_recreates_with_warning(
     task.container.mounts = []
     if trigger != "fresh":
         task.container.env = {}
-    entrypoint = restart.ensure_task_running if trigger == "attach" else restart.task_restart
-    kwargs = {"fresh": True} if trigger == "fresh" else {}
-
-    entrypoint(task.project.name, "1", **kwargs)
+    restart.task_restart(
+        task.project.name, "1", fresh=trigger == "fresh", recreate_if_needed=trigger == "fallback"
+    )
 
     task.image_protocol.assert_called_once()
     task.preconditions.assert_called_once()
@@ -386,9 +379,11 @@ def test_failed_resume_recreates_sealed_workspace_with_warning(
     task.container.mounts = []
     with (
         patch.object(restart, "_refresh_before_resume"),
-        patch.object(restart, "_start_and_report_restart", side_effect=SystemExit("start failed")),
+        patch.object(
+            restart, "_start_and_report_restart", side_effect=restart.StartFailed("start failed")
+        ),
     ):
-        restart.task_restart(task.project.name, "1")
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     task.image_protocol.assert_called_once()
     task.container.stop.assert_not_called()
@@ -464,7 +459,7 @@ def test_recreation_aborts_on_final_inspection_failure(
     task.container.inspect.side_effect = [observed, RuntimeInspectionError("inspection failed")]
 
     with pytest.raises(SystemExit, match="inspection failed"):
-        restart.task_restart(task.project.name, "1")
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     task.container.stop.assert_not_called()
     task.sandbox.rm.assert_not_called()
@@ -483,7 +478,7 @@ def test_recreation_warns_from_final_workspace_snapshot(
     observed = task.container.inspect()
     task.container.inspect.side_effect = [observed, replace(observed, mounts=())]
 
-    restart.task_restart(task.project.name, "1")
+    restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     task.container.stop.assert_called_once_with(timeout=0)
     task.sandbox.rm.assert_called_once_with([f"{task.project.name}-cli-1"])
@@ -492,3 +487,38 @@ def test_recreation_warns_from_final_workspace_snapshot(
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning
     assert "discard" in warning
+
+
+@pytest.mark.parametrize("entrypoint", [restart.task_restart, restart.ensure_task_running])
+@pytest.mark.parametrize("missing", [False, True])
+def test_plain_resume_never_replaces_missing_or_failed_container(upgrade_task, entrypoint, missing):
+    """Only explicit authorization allows either fallback, even in unattended mode."""
+    task = upgrade_task
+    task.container.state = None if missing else "exited"
+    with (
+        patch.object(restart, "_refresh_before_resume"),
+        patch.object(
+            restart, "_start_and_report_restart", side_effect=restart.StartFailed("failed")
+        ),
+        pytest.raises(restart.RecreationRequired, match="--recreate"),
+    ):
+        entrypoint(task.project.name, "1")
+    task.image_protocol.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+
+
+def test_fallback_does_not_replace_after_post_start_error(upgrade_task):
+    """A policy or post-start hook failure is not a failed container start."""
+    task = upgrade_task
+    task.container.state = "exited"
+    with (
+        patch.object(restart, "_refresh_before_resume"),
+        patch.object(restart, "_podman_start"),
+        patch.object(restart, "_assert_running"),
+        patch.object(restart, "run_hook", side_effect=SystemExit("post-start failure")),
+        pytest.raises(SystemExit, match="post-start failure"),
+    ):
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()

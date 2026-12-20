@@ -41,6 +41,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Label, RichLog
 
 from .widgets.ansi_log import AnsiLog
+from .worker_actions import RECREATE_REQUIRED_EXIT
 
 if TYPE_CHECKING:
     from .console_log import ConsoleLogEntry
@@ -195,3 +196,27 @@ class WorkerLogScreen(ModalScreen[None]):
         a running action: it keeps going in the background.
         """
         self.dismiss()
+
+
+class RestartLogScreen(WorkerLogScreen):
+    """Offer explicit replacement only when the restart worker recommends it."""
+
+    BINDINGS = [Binding("R", "recreate", "Recreate")]
+
+    def __init__(self, entry: ConsoleLogEntry, recreate: Callable[[], None]) -> None:
+        """Bind the remedy to the original task, not the current selection."""
+        super().__init__(entry)
+        self._recreate = recreate
+
+    def _render_finished(self) -> None:
+        """Keep Enter and Escape non-destructive even when restart is impossible."""
+        super()._render_finished()
+        if self._entry.exit_code == RECREATE_REQUIRED_EXIT:
+            self.query_one("#worker-log-close", Button).label = "Cancel"
+            self._append_line("Press R to recreate the container or Esc to cancel.")
+
+    def action_recreate(self) -> None:
+        """Replace only after the operator explicitly chooses R."""
+        if self._entry.exit_code == RECREATE_REQUIRED_EXIT:
+            self.dismiss()
+            self._recreate()

@@ -34,9 +34,11 @@ from terok.lib.integrations.sandbox import (
     BrokerContext,
     LifecycleHooks,
     PodmanRuntime,
+    RuntimeInspectionError,
     Sandbox,
     VolumeSpec,
     WaylandMode,
+    WaylandRecreationRequired,
     emit_warning,
     validate_passthrough_args,
 )
@@ -146,6 +148,10 @@ def _override_line(override: ShieldOverride) -> str:
     return f"{override.host} {_EXPIRES_MARKER}{override.expires.isoformat()}"
 
 
+class StartFailed(SystemExit):
+    """The runtime refused to start a retained container."""
+
+
 def _podman_start(project: ProjectConfig, cname: str) -> list[str]:
     """Start an existing container, raising SystemExit on failure.
 
@@ -166,8 +172,10 @@ def _podman_start(project: ProjectConfig, cname: str) -> list[str]:
         raise SystemExit("podman not found; please install podman")
     except SetupRequiredError:
         raise
+    except (WaylandRecreationRequired, RuntimeInspectionError) as exc:
+        raise SystemExit(str(exc)) from exc
     except RuntimeError as exc:
-        raise SystemExit(f"Failed to start container:\n{exc}") from exc
+        raise StartFailed(f"Failed to start container:\n{exc}") from exc
     return warnings
 
 
@@ -194,7 +202,8 @@ def _assert_running(project: ProjectConfig, cname: str) -> None:
     """Verify a container is running after start, or raise SystemExit."""
     post_state = _rt.resolve_runtime(project).container(cname).state
     if post_state != "running":
-        raise SystemExit(
+        error = StartFailed if post_state in {"exited", "stopped", "dead"} else SystemExit
+        raise error(
             f"Container {cname} failed to start (state: {post_state}). "
             f"Check logs with: podman logs {cname}"
         )

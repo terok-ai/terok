@@ -1,14 +1,7 @@
 # SPDX-FileCopyrightText: 2025 Jiri Vyskocil
 # SPDX-License-Identifier: Apache-2.0
 
-"""The make-it-running ladder for task containers.
-
-Two entry points share one ladder: ``task_restart`` (stop if running,
-then start) and ``ensure_task_running`` (report if running, otherwise
-start).  The start itself resumes the existing container when possible
-and recreates it in place through the launch-only mode runners when
-not.
-"""
+"""Resume retained containers without implicitly authorizing replacement."""
 
 from __future__ import annotations
 
@@ -23,7 +16,6 @@ from terok.lib.integrations.executor import (
 )
 from terok.lib.integrations.sandbox import (
     BUNDLE_VERSION,
-    WaylandRecreationRequired,
     load_sidecar,
     resolve_container_shield_version,
 )
@@ -40,7 +32,7 @@ from ...util.ansi import (
     supports_color as _supports_color,
     yellow as _yellow,
 )
-from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
+from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME, WORKSPACE_SEED_PENDING
 from ...util.net import ALLOW_CLEARTEXT_ENV, cleartext_allowed, require_cleartext_opt_in
 from ..environment import confirm_leaked_credentials
 from ..hooks import run_hook
@@ -48,6 +40,7 @@ from ..ports import assign_web_port, release_web_port
 from ..tasks import container_name, load_task_meta
 from .cli import task_run_cli
 from .container import (
+    StartFailed,
     _assert_running,
     _podman_start,
     _print_login_instructions,
@@ -66,35 +59,23 @@ if TYPE_CHECKING:
 _WORKSPACE_MOUNT = "/workspace"
 
 
-def task_restart(project_name: str, task_id: str, *, fresh: bool = False) -> None:
-    """Bring a task's container back to running: stop if running, then start.
+class RecreationRequired(SystemExit):
+    """The requested resume cannot proceed without replacing the container."""
 
-    The start is a best-effort ladder.  First rung: resume the existing
-    container in place — kept as-is even when the project image was
-    rebuilt underneath it, so a long-running task keeps its in-container
-    state.  A stale image is only *warned* about, not acted on (see
-    ``_warn_if_stale_image``).
-    When the resume rung is gone — the container no longer exists or
-    podman refuses to start it — recreate the container through the
-    normal launch path: same task and container name, host-backed workspace reused
-    as-is (never re-seeded), project config re-read, the task's
-    persistent gate token reused (the workspace's origin URL embeds it,
-    so it must survive the recreate), per-task settings carried over
-    from the saved metadata.
 
-    *fresh* skips straight to the recreate rung — the explicit
-    "recreate + restart" that picks up a rebuilt image, upgrading a task
-    that a plain restart deliberately left on its old image.
+def task_restart(
+    project_name: str, task_id: str, *, fresh: bool = False, recreate_if_needed: bool = False
+) -> None:
+    """Restart in place unless the operator explicitly allows container replacement.
 
-    Recreation warns when the retained workspace is not backed by the task's
-    host directory: container-only changes are discarded, not exported. Sealed
-    mode does not add confirmation or block the operator's restart workflow.
-
-    Headless tasks (mode ``run``) only ever take the resume rung:
-    recreating one would replay its original prompt against the
-    workspace.
+    *fresh* requests replacement even when resume is possible.
+    *recreate_if_needed* allows replacement only for a missing container,
+    an obsolete protocol or a failed start. Neither can replay a headless
+    prompt. Container-only state does not survive replacement.
     """
-    _make_running(project_name, task_id, bounce=True, fresh=fresh)
+    _make_running(
+        project_name, task_id, bounce=True, fresh=fresh, recreate_if_needed=recreate_if_needed
+    )
 
 
 def ensure_task_running(
@@ -107,10 +88,10 @@ def ensure_task_running(
     """Bring a task to running without bouncing it.
 
     The attach flavor of the restart ladder: already running → report
-    how to reach it; stopped → resume; container gone → launch through
-    the mode runner.  *mode* overrides the task's recorded mode — an
-    attach picks the interface, and a first attach on a fresh task
-    records it.  *unrestricted* seeds a launch; a resume keeps the
+    how to reach it; stopped → resume; never launched → first launch.
+    A lost container requires explicit recreation. A first attach
+    selects *mode*; later attaches must match the recorded mode.
+    *unrestricted* seeds a launch; a resume keeps the
     existing container as-is.
     """
     _make_running(
@@ -129,18 +110,14 @@ def _make_running(
     *,
     bounce: bool,
     fresh: bool,
+    recreate_if_needed: bool = False,
     mode_override: str | None = None,
     unrestricted: bool | None = None,
 ) -> None:
-    """The shared ladder behind both entry points.
-
-    *bounce* is the only fork: a restart stops a running container first,
-    an ensure reports it and returns.  Everything below — resume, the
-    recreate fallbacks, the headless refusal — is identical.
-    """
+    """Check replacement authority before disturbing a retained container."""
     project = load_project(project_name)
     validate_host_setup()
-    meta, meta_path = load_task_meta(project.name, task_id)
+    meta, meta_path = load_task_meta(project.name, task_id, mode_override)
 
     mode = mode_override or meta.get("mode")
     if not mode:
@@ -152,7 +129,20 @@ def _make_running(
     inspection = _inspect_container(container)
     container_state = inspection.state if inspection is not None else None
 
-    reason = _recreate_reason(container, inspection, fresh=fresh)
+    if (
+        not bounce
+        and mode in ("cli", "toad")
+        and inspection is None
+        and (project.tasks_root / task_id / WORKSPACE_SEED_PENDING).is_file()
+    ):
+        # A first attach is a launch, never permission to tear down a
+        # container that appeared after inspection.
+        runner = task_run_cli if mode == "cli" else task_run_toad
+        runner(project.name, task_id, unrestricted=unrestricted)
+        return
+
+    reason = _recreate_reason(project.name, container, inspection, fresh=fresh)
+    allow_recreation = fresh or recreate_if_needed
 
     if not bounce and container_state == "running" and reason is None:
         # Ensure never disturbs a live container — stale image or not.
@@ -171,8 +161,8 @@ def _make_running(
         if mode == "toad":
             _require_retained_publication_allowed(task_id, meta)
         _preflight_retained_desktop(project, cname)
-    elif mode != "run":
-        _preflight_replacement_image(project, runtime)
+    else:
+        _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
 
     if container_state is not None:
         _validate_restart_preconditions(project, task_id, mode, meta, cname)
@@ -190,34 +180,40 @@ def _make_running(
         _refresh_before_resume(project, cname, project.tasks_root / str(task_id), runtime=runtime)
         if container_state == "running":
             _stop_running_container(project, task_id, mode, cname, meta_path)
-        reason = _resume_failure_reason(project, task_id, mode, cname, meta, meta_path, runtime)
-        if reason is None:
+        try:
+            _start_and_report_restart(project, task_id, mode, cname, meta, meta_path)
             return
+        except StartFailed as exc:
+            reason = str(exc)
+            _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
 
     _recreate_in_place(
         project, task_id, mode, cname, meta, meta_path, reason, unrestricted=unrestricted
     )
 
 
-def _resume_failure_reason(
+def _preflight_recreation(
     project: ProjectConfig,
     task_id: str,
     mode: str,
-    cname: str,
-    meta: dict,
-    meta_path: Path,
+    reason: str,
+    allowed: bool,
     runtime: ContainerRuntime,
-) -> str | None:
-    """Resume the retained container or preflight its replacement after a failed start."""
-    try:
-        _start_and_report_restart(project, task_id, mode, cname, meta, meta_path)
-    except SystemExit as exc:
-        if isinstance(exc.__cause__, WaylandRecreationRequired):
-            raise
-        if mode != "run":
-            _preflight_replacement_image(project, runtime)
-        return str(exc) or "podman start failed"
-    return None
+) -> None:
+    """Refuse before teardown unless replacement is both authorized and possible."""
+    if mode == "run":
+        raise SystemExit(
+            f"Task {project.name}/{task_id} cannot be resumed ({reason}), and a headless "
+            f"container is never recreated — starting one replays its original prompt. "
+            f'Create a new task with: terok task run {project.name} "<prompt>" --mode headless'
+        )
+    if not allowed:
+        raise RecreationRequired(
+            f"Cannot resume {project.name}/{task_id}: {reason}\n"
+            "Recreation keeps the host workspace but discards container-only changes.\n"
+            f"To replace the container: terok task restart {project.name} {task_id} --recreate"
+        )
+    _preflight_replacement_image(project, runtime)
 
 
 def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
@@ -276,8 +272,15 @@ def _preflight_replacement_image(project: ProjectConfig, runtime: ContainerRunti
     _require_wayland_experimental(project.wayland)
     try:
         require_image_input_protocol(runtime.image(project_cli_image(project.name)))
+    except InputProtocolMismatch as exc:
+        raise SystemExit(_protocol_remedy(project.name, exc)) from exc
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
+
+
+def _protocol_remedy(project_name: str, error: InputProtocolMismatch) -> str:
+    """Include the exact rebuild command for an obsolete container or image."""
+    return f"{error} Run: terok project build {project_name} --refresh-agents"
 
 
 def _preflight_retained_desktop(project: ProjectConfig, cname: str) -> None:
@@ -366,7 +369,7 @@ def _refresh_clearance_mode(project: ProjectConfig, cname: str) -> None:
 
 
 def _recreate_reason(
-    container: Container, inspection: ContainerInspection | None, *, fresh: bool
+    project_name: str, container: Container, inspection: ContainerInspection | None, *, fresh: bool
 ) -> str | None:
     """First reason the resume rung can't be taken, or ``None`` to resume.
 
@@ -380,7 +383,7 @@ def _recreate_reason(
         try:
             require_task_input_protocol(container, inspection=inspection)
         except InputProtocolMismatch as exc:
-            return str(exc)
+            return _protocol_remedy(project_name, exc)
         except RuntimeError as exc:
             raise SystemExit(str(exc)) from exc
     if fresh:
@@ -583,25 +586,9 @@ def _recreate_in_place(
 ) -> None:
     """Tear the old container down and relaunch the task into the same name.
 
-    The mode runner's launch path re-reads project config and reuses the
-    task's persistent gate token; a host-backed workspace is reused as-is — with no
-    new-task marker the init script fetches without resetting — and the task's
-    ``unrestricted`` choice (caller override, else saved metadata)
-    overrides the runner's config resolution.
-
-    The headless refusal lives here, next to the teardown it guards:
-    every path that could destroy a container — pre-checked reasons and
-    the resume-failure fallback alike — must refuse *before* anything
-    is removed, or a headless container would be torn down with nothing
-    relaunched into its place.
+    The launch path re-reads configuration and retains per-task choices.
+    Only the original seed grant, never recreation, can request a checkout.
     """
-    if mode == "run":
-        raise SystemExit(
-            f"Container {cname} cannot be resumed ({reason}), and a headless "
-            f"container is never recreated in place — starting one replays "
-            f"its original prompt.  Create a new task with:\n"
-            f'  terok task run {project.name} "<prompt>" --mode headless'
-        )
     # The relaunch applies the cleartext policy and asks about leaked
     # credentials; both happen here first, so a refusal cannot leave the
     # task with its container already gone.
@@ -636,6 +623,7 @@ def _recreate_in_place(
 
 
 __all__ = [
+    "RecreationRequired",
     "ensure_task_running",
     "task_restart",
 ]

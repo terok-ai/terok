@@ -110,7 +110,7 @@ def task_run_toad(
     """
     project = load_project(project_name)
     validate_host_setup()
-    meta, meta_path = load_task_meta(project.name, task_id, "toad")
+    _, meta_path = load_task_meta(project.name, task_id, "toad")
 
     cname = container_name(project.name, "toad", task_id)
     # One resolve per launch — vault-expensive under krun.
@@ -123,13 +123,15 @@ def task_run_toad(
 
     # New container — allocate a fresh port.
     port = assign_web_port(project.name, task_id)
-    meta["web_port"] = port
 
     agent_config_dir = _prepare_agent_config(project, project_name, task_id)
     env, volumes, egress, broker_context = build_task_env_and_volumes(
         project, task_id, agent_config_dir=agent_config_dir
     )
 
+    # Environment assembly may have persisted the first gate token.
+    meta, _ = load_task_meta(project.name, task_id, "toad")
+    meta["web_port"] = port
     token = _ensure_toad_token(agent_config_dir)
     meta["web_token"] = token
 

@@ -34,6 +34,7 @@ from .headless import (  # noqa: F401 - re-exported public API
     task_run_headless,
 )
 from .restart import (  # noqa: F401 - re-exported public API
+    RecreationRequired,
     ensure_task_running,
     task_restart,
 )
@@ -49,6 +50,7 @@ from .toad import task_run_toad  # noqa: F401 - re-exported public API
 __all__ = [
     "DetachedSummary",
     "HeadlessRunRequest",
+    "RecreationRequired",
     "resolve_container_uuid",
     "shield_reload_summary",
     "task_followup_headless",

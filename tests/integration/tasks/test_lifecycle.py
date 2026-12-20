@@ -9,11 +9,12 @@ import re
 
 import pytest
 
+from terok.lib.util.host_cmd import WORKSPACE_SEED_PENDING
 from tests.test_utils import assert_task_id
 from tests.testnet import EXAMPLE_UPSTREAM_URL
 
 from ..conftest import podman_missing
-from ..helpers import NEW_TASK_MARKER, TerokIntegrationEnv
+from ..helpers import TerokIntegrationEnv
 
 pytestmark = pytest.mark.needs_host_features
 
@@ -58,7 +59,8 @@ class TestTaskLifecycle:
         workspace = terok_env.task_workspace("demo", tid)
         assert f"Created task {tid} (fix-login-bug)" in created.stdout
         assert workspace.is_dir()
-        assert (workspace / NEW_TASK_MARKER).is_file()
+        assert not any(workspace.iterdir())
+        assert (workspace.parent / WORKSPACE_SEED_PENDING).is_file()
         assert (terok_env.task_dir("demo", tid) / "README.md").is_file()
 
         listed = terok_env.run_cli("task", "list", "demo")
