@@ -32,7 +32,7 @@ from ...util.ansi import (
     supports_color as _supports_color,
     yellow as _yellow,
 )
-from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME, WORKSPACE_SEED_PENDING
+from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
 from ...util.net import ALLOW_CLEARTEXT_ENV, cleartext_allowed, require_cleartext_opt_in
 from ..environment import confirm_leaked_credentials
 from ..hooks import run_hook
@@ -129,19 +129,16 @@ def _make_running(
     inspection = _inspect_container(container)
     container_state = inspection.state if inspection is not None else None
 
-    if (
-        not bounce
-        and mode in ("cli", "toad")
-        and inspection is None
-        and (project.tasks_root / task_id / WORKSPACE_SEED_PENDING).is_file()
-    ):
-        # A first attach is a launch, never permission to tear down a
-        # container that appeared after inspection.
+    if not bounce and mode in ("cli", "toad") and inspection is None and not meta.get("mode"):
+        # A first launch records its mode on success. A previous attempt
+        # may already have spent the checkout grant; never reissue it.
         runner = task_run_cli if mode == "cli" else task_run_toad
         runner(project.name, task_id, unrestricted=unrestricted)
         return
 
-    reason = _recreate_reason(project.name, container, inspection, fresh=fresh)
+    reason: str | StartFailed | None = _recreate_reason(
+        project.name, container, inspection, fresh=fresh
+    )
     allow_recreation = fresh or recreate_if_needed
 
     if not bounce and container_state == "running" and reason is None:
@@ -178,17 +175,27 @@ def _make_running(
         # and must never be blocked by a stale one — and refreshes both from
         # the current roster/config before anything is torn down.
         _refresh_before_resume(project, cname, project.tasks_root / str(task_id), runtime=runtime)
-        if container_state == "running":
-            _stop_running_container(project, task_id, mode, cname, meta_path)
+        if inspection is not None and inspection.state == "running":
+            _stop_running_container(
+                project, task_id, mode, cname, meta_path, container_id=inspection.id
+            )
         try:
             _start_and_report_restart(project, task_id, mode, cname, meta, meta_path)
             return
         except StartFailed as exc:
-            reason = str(exc)
+            reason = exc
             _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
 
     _recreate_in_place(
-        project, task_id, mode, cname, meta, meta_path, reason, unrestricted=unrestricted
+        project,
+        task_id,
+        mode,
+        cname,
+        meta,
+        meta_path,
+        reason,
+        expected_id=inspection.id if inspection else None,
+        unrestricted=unrestricted,
     )
 
 
@@ -196,7 +203,7 @@ def _preflight_recreation(
     project: ProjectConfig,
     task_id: str,
     mode: str,
-    reason: str,
+    reason: str | StartFailed,
     allowed: bool,
     runtime: ContainerRuntime,
 ) -> None:
@@ -499,6 +506,7 @@ def _stop_running_container(
     cname: str,
     meta_path: Path,
     *,
+    container_id: str,
     timeout: int | None = None,
     fatal: bool = True,
 ) -> None:
@@ -512,7 +520,7 @@ def _stop_running_container(
     not an abort.
     """
     try:
-        _rt.resolve_runtime(project).container(cname).stop(
+        _rt.resolve_runtime(project).container(container_id).stop(
             timeout=project.shutdown_timeout if timeout is None else timeout
         )
     except FileNotFoundError:
@@ -580,8 +588,9 @@ def _recreate_in_place(
     cname: str,
     meta: dict,
     meta_path: Path,
-    reason: str,
+    reason: str | StartFailed,
     *,
+    expected_id: str | None,
     unrestricted: bool | None = None,
 ) -> None:
     """Tear the old container down and relaunch the task into the same name.
@@ -599,15 +608,30 @@ def _recreate_in_place(
 
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))
+    # A name may have been reused while the operator answered a prompt.
+    # Nor does a failed start justify removing a now-running container.
+    if (inspection.id if inspection else None) != expected_id or (
+        isinstance(reason, StartFailed) and inspection is not None and inspection.state == "running"
+    ):
+        raise SystemExit(f"Container {cname} changed during restart. Check its status and retry.")
     _warn_container_only_workspace(project, task_id, inspection)
     print(_yellow(f"Recreating container {cname}: {reason}", _supports_color()))
     if inspection is not None and inspection.state == "running":
         # The container is destroyed on the next line — the grace
         # period would be pure latency, so kill outright, and let the
         # force-remove clean up after a stop that failed anyway.
-        _stop_running_container(project, task_id, mode, cname, meta_path, timeout=0, fatal=False)
+        _stop_running_container(
+            project,
+            task_id,
+            mode,
+            cname,
+            meta_path,
+            container_id=inspection.id,
+            timeout=0,
+            fatal=False,
+        )
     if inspection is not None:
-        _sandbox(project).rm([cname])
+        _sandbox(project).rm([inspection.id])
     if unrestricted is None:
         unrestricted = meta.get("unrestricted")
     # Recreation rewrites the sidecar from scratch, so debug mode is not

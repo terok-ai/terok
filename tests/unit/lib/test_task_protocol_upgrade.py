@@ -140,7 +140,7 @@ def test_recreation_warns_about_unverified_workspace_backing(
 
     task.image_protocol.assert_called_once()
     task.container.stop.assert_called_once_with(timeout=0)
-    task.sandbox.rm.assert_called_once_with([f"{task.project.name}-cli-1"])
+    task.sandbox.rm.assert_called_once_with([task.container.id])
     task.cli.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
     task.toad.assert_not_called()
     warning = capsys.readouterr().err
@@ -358,7 +358,7 @@ def test_retained_sealed_workspace_recreates_with_warning(
         task.container.stop.assert_called_once_with(timeout=0)
     else:
         task.container.stop.assert_not_called()
-    task.sandbox.rm.assert_called_once_with([f"{task.project.name}-{mode}-1"])
+    task.sandbox.rm.assert_called_once_with([task.container.id])
     runner = task.cli if mode == "cli" else task.toad
     other = task.toad if mode == "cli" else task.cli
     runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
@@ -387,7 +387,7 @@ def test_failed_resume_recreates_sealed_workspace_with_warning(
 
     task.image_protocol.assert_called_once()
     task.container.stop.assert_not_called()
-    task.sandbox.rm.assert_called_once_with([f"{task.project.name}-{mode}-1"])
+    task.sandbox.rm.assert_called_once_with([task.container.id])
     runner = task.cli if mode == "cli" else task.toad
     other = task.toad if mode == "cli" else task.cli
     runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
@@ -468,6 +468,29 @@ def test_recreation_aborts_on_final_inspection_failure(
     assert "container-only workspace changes" not in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("initial", ["absent", "obsolete", "failed-start"])
+def test_conditional_replacement_rechecks_the_target(upgrade_task, initial):
+    """A competing launch or a recovered start invalidates fallback permission."""
+    task = upgrade_task
+    task.container.state = "running"
+    current = task.container.inspect()
+    previous = {
+        "absent": None,
+        "obsolete": replace(current, id="old-container", env={}),
+        "failed-start": replace(current, state="exited"),
+    }[initial]
+    task.container.inspect.side_effect = [previous, current]
+    with (
+        patch.object(restart, "_refresh_before_resume"),
+        patch.object(restart, "_podman_start", side_effect=restart.StartFailed("start failed")),
+        pytest.raises(SystemExit, match="changed during restart"),
+    ):
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
+    task.container.stop.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+
+
 def test_recreation_warns_from_final_workspace_snapshot(
     upgrade_task: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -481,7 +504,7 @@ def test_recreation_warns_from_final_workspace_snapshot(
     restart.task_restart(task.project.name, "1", recreate_if_needed=True)
 
     task.container.stop.assert_called_once_with(timeout=0)
-    task.sandbox.rm.assert_called_once_with([f"{task.project.name}-cli-1"])
+    task.sandbox.rm.assert_called_once_with([task.container.id])
     task.cli.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
     task.toad.assert_not_called()
     warning = capsys.readouterr().err

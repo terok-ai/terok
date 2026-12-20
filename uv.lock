@@ -2925,8 +2925,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a3.dev554+g7ef918da4"
-source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fpreserve-task-workspaces#7ef918da44fd8ff8825e86af2d7d25b123b6948b" }
+version = "0.5.2a3.dev555+ga3766740e"
+source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fpreserve-task-workspaces#a3766740ec8772707a2cb3ce91c3c892b2a4c570" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
