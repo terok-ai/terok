@@ -12,7 +12,9 @@ that makes that session recognisably *terok's*:
   session tell a terok-managed tmux apart from the user's own;
 - the ``@terok-main`` window option stamp the TUI puts on its own window
   at startup, so a resume can land the client back on terok even after
-  the user killed and relaunched the TUI in a different window;
+  the user killed and relaunched the TUI in a different window — and
+  drops again on quit, so a resume never lands on a window the TUI has
+  left;
 - the ``@terok-login`` window option stamp on every container-login
   window terok opens, so a repeated login switches to the container's
   existing window instead of piling up duplicates (this one works in
@@ -169,6 +171,19 @@ def stamp_main_window() -> None:
         if stamp and window_id != own:
             _tmux("set-option", "-w", "-t", window_id, "-u", MAIN_WINDOW_OPTION)
     _tmux("set-option", "-w", "-t", own, MAIN_WINDOW_OPTION, "1")
+
+
+def release_main_window() -> None:
+    """Drop the main-window stamp from the calling process's window.
+
+    Called when the TUI quits.  The stamp promises a live TUI, but the
+    window can outlive the TUI — a process still draining background
+    threads, or a shell the TUI was started from — and a resume that
+    lands there shows no terok.  Unstamped, the resume revives a fresh
+    TUI instead.  No-op outside a terok-managed tmux.
+    """
+    if is_terok_tmux() and (pane := os.environ.get("TMUX_PANE")):
+        _tmux("set-option", "-w", "-t", pane, "-u", MAIN_WINDOW_OPTION)
 
 
 def revive_window_args(session: str = SESSION_NAME) -> list[str]:

@@ -2202,15 +2202,18 @@ if _HAS_TEXTUAL:
             if self._askpass_service is not None:
                 await self._askpass_service.stop()
 
-            # When the window dies with us and the client lands in another
-            # tmux window, leave a status-line breadcrumb there.  A restart
-            # keeps the window alive, so no hint.  Threaded but awaited:
-            # the hint must be issued before the process (and with it the
-            # window) dies, yet a hung tmux server should freeze at most
-            # this coroutine, not the whole UI.
+            # Give up the main-window stamp so a resume revives a fresh TUI
+            # rather than landing on this window, and when the window dies
+            # with us and the client lands in another tmux window, leave a
+            # status-line breadcrumb there.  A restart keeps the TUI in this
+            # window, so neither applies.  Threaded but awaited: both must
+            # reach tmux before the process (and with it the window) dies,
+            # yet a hung tmux server should freeze at most this coroutine,
+            # not the whole UI.
             if not restart:
                 import asyncio
 
+                await asyncio.to_thread(tmux_session.release_main_window)
                 await asyncio.to_thread(tmux_session.flash_exit_hint)
 
             exit_kwargs: dict[str, Any] = {"result": _RESTART_EXIT_RESULT} if restart else {}
