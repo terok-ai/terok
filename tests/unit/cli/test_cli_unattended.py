@@ -294,3 +294,26 @@ def test_task_attach_not_in_terok() -> None:
     """``terok task attach`` is not registered on the human-facing surface."""
     with pytest.raises(SystemExit):
         run_cli("task", "attach", "myproject", "1", "--mode", "cli")
+
+
+@pytest.mark.parametrize("flag", ["--yes", "--recreate", "--recreate-if-needed"])
+def test_restart_requires_explicit_replacement_policy(flag: str) -> None:
+    """An unattended answer does not imply consent to replace a container."""
+    with (
+        patch("terok.cli.commands.task.resolve_task_id", return_value="1"),
+        patch("terok.cli.commands.task.task_restart") as restart,
+    ):
+        run_cli("task", "restart", "myproject", "1", flag)
+    restart.assert_called_once_with(
+        "myproject",
+        "1",
+        fresh=flag == "--recreate",
+        recreate_if_needed=flag == "--recreate-if-needed",
+    )
+
+
+def test_restart_rejects_conflicting_policies() -> None:
+    """Forced and conditional replacement cannot be combined."""
+    with pytest.raises(SystemExit) as error:
+        run_cli("task", "restart", "myproject", "1", "--recreate", "--recreate-if-needed")
+    assert error.value.code == 2

@@ -16,7 +16,7 @@ terok builds project containers in three logical layers. L0 (dev) and L1 (agent)
 - Creates `/workspace` and sets `WORKDIR` to `/workspace`.
 - Creates a `dev` user with passwordless sudo and runs containers as that user.
 - Stages `init-ssh-and-repo.sh` at `/usr/local/bin` and makes it the default `CMD`.
-- Environment defaults: `REPO_ROOT=/workspace`, `GIT_RESET_MODE=none`.
+- Default repository root: `REPO_ROOT=/workspace`.
 
 #### Base image families
 
@@ -30,7 +30,8 @@ image:
 
 ### L1 — Agent Image (`terok-l1-cli:<base-tag>[-<agents>]`)
 
-Built `FROM` L0.
+Built `FROM` L0. L1 also installs the current workspace initialization
+script so rebuilding the agent layer upgrades a cached base safely.
 
 - Installs the agent CLIs and supporting tools selected from the roster (`terok agents list` shows what is available; defaults come from `image.agents`).
 - The unsuffixed tag (`terok-l1-cli:<base-tag>`) is a **default alias**: it points at whichever L1 was last built with the user's configured default agent selection, so host-wide flows (`terok auth <provider>`) can rely on it containing every configured agent. Explicit selections get only their suffixed tag.

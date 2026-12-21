@@ -14,12 +14,17 @@ without spawning processes.  The pump itself is covered in
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 from textual.app import App
 from textual.widgets import Button, RichLog
 
 from terok.tui.console_log import ConsoleLogEntry
-from terok.tui.worker_log_screen import WorkerLogScreen
+from terok.tui.task_actions import TaskActionsMixin
+from terok.tui.worker_actions import RECREATE_REQUIRED_EXIT
+from terok.tui.worker_log_screen import RestartLogScreen, WorkerLogScreen
 
 _SENTINEL_PENDING = object()
 
@@ -94,6 +99,70 @@ async def test_finished_failed_entry_shows_close_warning() -> None:
         assert isinstance(screen, WorkerLogScreen)
         button = screen.query_one("#worker-log-close", Button)
         assert str(button.label) == "Close" and button.variant == "warning"
+
+
+# ── Restart refusal ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["escape", "enter", "R"])
+async def test_restart_requires_explicit_recreation(key: str) -> None:
+    """Only R after a specific refusal can authorize a replacement."""
+    entry = _entry()
+    replacements = []
+    screen = RestartLogScreen(entry, lambda: replacements.append(entry.id))
+    async with App().run_test() as pilot:
+        await pilot.app.push_screen(screen)
+        await pilot.press("R")
+        assert not replacements
+        entry.finish(RECREATE_REQUIRED_EXIT)
+        assert "Press R" in _rendered(screen)
+        assert str(screen.query_one("#worker-log-close", Button).label) == "Cancel"
+        await pilot.press(key)
+        await pilot.pause()
+        assert pilot.app.screen is not screen
+        assert replacements == ([entry.id] if key == "R" else [])
+
+
+@pytest.mark.asyncio
+async def test_restart_does_not_offer_replacement_for_other_errors() -> None:
+    """Inspection and policy failures must not be bypassed with R."""
+    screen = RestartLogScreen(_entry(finished=1), lambda: pytest.fail("unexpected recreation"))
+    async with App().run_test() as pilot:
+        await pilot.app.push_screen(screen)
+        await pilot.press("R")
+        assert pilot.app.screen is screen
+        assert "Press R" not in _rendered(screen)
+
+
+@pytest.mark.asyncio
+async def test_restart_remedy_targets_the_original_task() -> None:
+    """A selection refresh while the worker runs must not redirect the remedy."""
+    app = TaskActionsMixin()
+    app.current_project_name = "project"
+    app.current_task = SimpleNamespace(task_id="first")
+    entry = _entry()
+    app.dispatch_console_action = Mock(return_value=entry)
+    app._run_console_action = Mock()
+    app.refresh_tasks = Mock(return_value=None)
+    app.run_worker = Mock()
+    async with App().run_test() as pilot:
+        app.push_screen = pilot.app.push_screen
+        await app._action_restart_task()
+        await pilot.pause()
+        app.current_task = SimpleNamespace(task_id="other")
+        entry.finish(RECREATE_REQUIRED_EXIT)
+        app.dispatch_console_action.call_args.kwargs["on_complete"](entry)
+        app.refresh_tasks.assert_called_once()
+        app._run_console_action.assert_not_called()
+        await pilot.press("R")
+        app._run_console_action.assert_called_once_with(
+            "terok.tui.worker_actions:task_recreate",
+            "project",
+            "first",
+            title="Recreating task first",
+            refresh="tasks",
+        )
 
 
 # ── Running entries ───────────────────────────────────────────────────

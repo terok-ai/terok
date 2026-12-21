@@ -10,7 +10,7 @@ it initialises as a remoteless bare repo the container can still push
 to.  The gate serves two purposes depending on the project's security
 mode:
 
-- **Online mode** — performance accelerator for cloning (the gate is not used for security; containers talk to upstream directly)
+- **Online mode** — a local `gate` remote for checkpoint branches and a faster clone source; `origin` remains upstream
 - **Gatekeeping mode** — the default git origin for containers, directing agent pushes to the gate instead of upstream
 
 Both modes can be paired with the `gate.enabled` knob; see
@@ -34,7 +34,16 @@ the per-task `TEROK_GATE_TOKEN`, and an in-container `socat` bridge
 forwards `localhost:9418` to it.  Host tools skip the HTTP gate entirely
 and read the mirror clone directly from the printed path.
 
-Each task gets its own isolated repo, seeded from either the upstream (online) or the gate (gatekeeping).
+Each new task gets one attempt to populate an empty workspace, from a
+prepared clone cache or by cloning. If Git cannot reach the source, the
+task can still start. Clone manually inside the task when connectivity
+returns, or create a new task for a fresh checkout.
+
+Restart and recreation never reset, clean or re-clone a task workspace.
+Startup can update configured remote URLs and fetch remote-tracking refs.
+Switching security modes or rotating a gate token changes routing, not the
+checked-out branch, local commits or files. Reconcile divergent branches
+inside the task.
 
 ---
 
@@ -44,7 +53,9 @@ The agent behaves like a normal developer:
 
 - `CODE_REPO` points to the **upstream URL**
 - Container can push branches directly to upstream
-- If a local gate exists, the initial clone is seeded from the gate server's HTTP endpoint for speed, then `origin` is repointed to upstream
+- With a local gate, push work in progress to a separate branch with
+  `git push gate HEAD:refs/heads/wip/my-change` without publishing it upstream.
+  The gate can also seed the initial clone.
 - Security relies on normal upstream auth (deploy key permissions, branch protections), not the gate
 
 ## Gatekeeping Mode
@@ -157,7 +168,7 @@ gatekeeping:
 
 | Mode | Container's default origin | Gate role |
 |------|---------------------------|-----------|
-| **Online** | Upstream directly | Performance accelerator (clone seed only) |
+| **Online** | Upstream directly | Optional checkpoint remote and clone source |
 | **Gatekeeping** | Gate | Review checkpoint — agent pushes to gate, humans promote to upstream |
 | **Relaxed gatekeeping** | Gate (+ upstream as `external` remote) | Review checkpoint with upstream visibility |
 

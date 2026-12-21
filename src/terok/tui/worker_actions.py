@@ -345,6 +345,9 @@ def selinux_switch_to_tcp() -> None:
 
 # ── Task lifecycle ────────────────────────────────────────────────────
 
+# Tell the restart viewer when it can offer replacement, without parsing logs.
+RECREATE_REQUIRED_EXIT = 75
+
 
 def task_restart(project_name: str, task_id: str) -> None:
     """Restart *task_id*'s container (stopping it first if running).
@@ -354,9 +357,13 @@ def task_restart(project_name: str, task_id: str) -> None:
     upgraded.  Use [`task_recreate`][terok.tui.worker_actions.task_recreate]
     to pick up a rebuilt image.
     """
-    from terok.lib.api import task_restart as _task_restart
+    from terok.lib.api import RecreationRequired, task_restart as _task_restart
 
-    _task_restart(project_name, task_id)
+    try:
+        _task_restart(project_name, task_id)
+    except RecreationRequired as exc:
+        print(exc)
+        raise SystemExit(RECREATE_REQUIRED_EXIT) from None
 
 
 def task_recreate(project_name: str, task_id: str) -> None:

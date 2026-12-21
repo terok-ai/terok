@@ -21,7 +21,7 @@ from terok.lib.core.work_status import (
     write_work_status,
 )
 from terok.lib.integrations.executor import agent_input_dir
-from terok.lib.orchestration.environment import _seed_workspace_cache
+from terok.lib.orchestration.environment import _needs_initial_clone
 from terok.lib.orchestration.task_runners.headless import _inject_followup_prompt
 from terok.lib.util.host_cmd import WORKSPACE_SEED_PENDING
 
@@ -103,12 +103,12 @@ def test_workspace_marker_cannot_authorize_host_cache_seeding(tmp_path):
         patch("terok.lib.integrations.executor.seed_workspace_from_clone_cache") as seed,
         patch("terok.lib.orchestration.environment.make_sandbox_config"),
     ):
-        _seed_workspace_cache(workspace, "project", None)
+        assert not _needs_initial_clone(workspace, "project", "origin", None)
         seed.assert_not_called()
         (tmp_path / WORKSPACE_SEED_PENDING).touch()
-        _seed_workspace_cache(workspace, "project", None)
+        assert not _needs_initial_clone(workspace, "project", "origin", None)
         seed.assert_called_once()
-        _seed_workspace_cache(workspace, "project", None)
+        assert not _needs_initial_clone(workspace, "project", "origin", None)
         seed.assert_called_once()
 
 
@@ -182,7 +182,7 @@ def test_task_allocation_refuses_leftover_workspace_links(tmp_path, link):
     with (
         patch.object(lifecycle, "tasks_meta_dir", return_value=tmp_path / "meta"),
         patch.object(lifecycle, "_generate_unique_id", return_value="collision"),
-        pytest.raises(UnsafePathError),
+        pytest.raises(FileExistsError),
     ):
         lifecycle._task_new(project, name="test-task")
     assert secret.read_text() == "unchanged"

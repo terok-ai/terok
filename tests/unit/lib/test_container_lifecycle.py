@@ -26,7 +26,7 @@ from terok.lib.orchestration.tasks import (
     task_stop,
     write_task_meta,
 )
-from terok.lib.util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
+from terok.lib.util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME, WORKSPACE_SEED_PENDING
 from tests.test_utils import mock_git_config, project_env
 from tests.testfs import CURRENT_CONTAINER_PROTOCOL, CURRENT_INPUT_LABELS, MOCK_BASE, WORKSPACE_ROOT
 
@@ -384,7 +384,7 @@ def test_task_restart_missing_container_recreates_in_place() -> None:
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            output = capture_stdout(task_restart, project_name, task_id)
+            output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
         sandbox.return_value.rm.assert_not_called()  # nothing to remove
@@ -405,7 +405,7 @@ def test_task_restart_recreate_preserves_debug_from_meta() -> None:
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            capture_stdout(task_restart, project_name, task_id)
+            capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         run_cli.assert_called_once_with(project_name, task_id, unrestricted=None, debug=True)
 
@@ -424,7 +424,7 @@ def test_task_restart_recreate_debug_fails_closed_on_malformed_meta() -> None:
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            capture_stdout(task_restart, project_name, task_id)
+            capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         run_cli.assert_called_once_with(project_name, task_id, unrestricted=None, debug=False)
 
@@ -500,7 +500,7 @@ def test_task_restart_judges_an_unrecorded_toad_publication_before_stopping(
             patch(f"{restart}._validate_restart_preconditions"),
             patch(f"{restart}._refresh_before_resume"),
             patch(f"{restart}._stop_running_container") as stop,
-            patch(f"{restart}._resume_failure_reason", return_value=None) as resume,
+            patch(f"{restart}._start_and_report_restart", return_value=None) as resume,
             patch(f"{restart}._sandbox") as sandbox,
         ):
             if opt_in:
@@ -583,18 +583,22 @@ def test_task_restart_missing_toad_container_recreates_via_toad_runner() -> None
             patch("terok.lib.orchestration.task_runners.restart.task_run_toad") as run_toad,
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            output = capture_stdout(task_restart, project_name, task_id)
+            output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
         run_toad.assert_called_once_with(project_name, task_id, unrestricted=None, debug=False)
         run_cli.assert_not_called()
 
 
-def test_ensure_task_running_launches_missing_container() -> None:
-    """The ensure ladder (attach) launches a task whose container is gone."""
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_ensure_task_running_launches_new_task(interrupted: bool) -> None:
+    """An interrupted first launch can retry without reissuing checkout permission."""
     project_name = "proj_ensure_launch"
-    with project_env(project_config(project_name), project_name=project_name) as ctx:
-        task_id = create_task_with_mode(ctx, project_name)
+    with project_env(project_config(project_name), project_name=project_name):
+        task_id = task_new(project_name)
+        grant = load_project(project_name).tasks_root / task_id / WORKSPACE_SEED_PENDING
+        if interrupted:
+            grant.unlink()
 
         runtime_mock = _mock_runtime(_mock_container(state=None))
         with (
@@ -602,9 +606,12 @@ def test_ensure_task_running_launches_missing_container() -> None:
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            capture_stdout(ensure_task_running, project_name, task_id, unrestricted=True)
+            capture_stdout(
+                ensure_task_running, project_name, task_id, mode="cli", unrestricted=True
+            )
 
-        run_cli.assert_called_once_with(project_name, task_id, unrestricted=True, debug=False)
+        run_cli.assert_called_once_with(project_name, task_id, unrestricted=True)
+        assert grant.exists() is not interrupted
 
 
 def test_task_restart_fresh_skips_resume_and_recreates() -> None:
@@ -612,7 +619,6 @@ def test_task_restart_fresh_skips_resume_and_recreates() -> None:
     project_name = "proj_restart_fresh"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name)
-        container_name = f"{project_name}-cli-{task_id}"
 
         container = _mock_container(state="running")
         runtime_mock = _mock_runtime(
@@ -632,7 +638,8 @@ def test_task_restart_fresh_skips_resume_and_recreates() -> None:
         # destroyed right after, so the stop is an outright kill.
         container.stop.assert_called_once_with(timeout=0)
         container.start.assert_not_called()
-        sandbox.return_value.rm.assert_called_once_with([container_name])
+        runtime_mock.container.assert_called_with(container.id)
+        sandbox.return_value.rm.assert_called_once_with([container.id])
         run_cli.assert_called_once()
 
 
@@ -646,7 +653,6 @@ def test_task_restart_fresh_survives_wedged_stop() -> None:
     project_name = "proj_restart_fresh_stopfail"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name)
-        container_name = f"{project_name}-cli-{task_id}"
 
         container = _mock_container(state="running")
         container.stop.side_effect = RuntimeError("podman stop aborted: cleanup wedged")
@@ -663,7 +669,7 @@ def test_task_restart_fresh_survives_wedged_stop() -> None:
             output = capture_stdout(task_restart, project_name, task_id, fresh=True)
 
         assert "Stop did not finish cleanly" in output
-        sandbox.return_value.rm.assert_called_once_with([container_name])
+        sandbox.return_value.rm.assert_called_once_with([container.id])
         run_cli.assert_called_once()
 
 
@@ -707,7 +713,6 @@ def test_task_restart_recreate_on_image_drift_upgrades() -> None:
     project_name = "proj_restart_drift_recreate"
     with project_env(project_config(project_name), project_name=project_name) as ctx:
         task_id = create_task_with_mode(ctx, project_name)
-        container_name = f"{project_name}-cli-{task_id}"
 
         container = _mock_container(state="exited")
         runtime_mock = _mock_runtime(
@@ -726,7 +731,7 @@ def test_task_restart_recreate_on_image_drift_upgrades() -> None:
 
         assert "Recreating" in output
         container.start.assert_not_called()
-        sandbox.return_value.rm.assert_called_once_with([container_name])
+        sandbox.return_value.rm.assert_called_once_with([container.id])
         run_cli.assert_called_once()
 
 
@@ -794,10 +799,12 @@ def test_task_restart_start_failure_falls_back_to_recreate() -> None:
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
             patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
         ):
-            output = capture_stdout(task_restart, project_name, task_id)
+            output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
-        sandbox.return_value.rm.assert_called_once()
+        runtime_mock.container.assert_called_with(container.id)
+        container.remove_stopped.assert_called_once_with()
+        sandbox.return_value.rm.assert_not_called()
         run_cli.assert_called_once()
 
 

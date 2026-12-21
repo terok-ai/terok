@@ -96,20 +96,22 @@ That is the rule rootless podman documents for the containers themselves; a task
 |---------|---------------------------|---------------------------|------------------------|
 | `task run` | Always creates a fresh task + container (new ID) | Always creates a fresh task + container (new ID) | Always creates a fresh task + container (new ID) |
 | `task stop` | `podman stop` | Error: not running | Error: not running |
-| `task restart` | `podman stop`, then resume as-is (warns on image drift) — or recreate on `--recreate` | Resume (`podman start`) as-is (warns on image drift) — or recreate on `--recreate` | Recreates the container in place (same task ID, name, workspace) |
+| `task restart` | Stop, then start the same container | Start the same container | Exit with a remedy; no replacement by default |
 | `task status`  | Shows state            | Shows state     | Shows "not found"      |
 | `task delete` | `podman rm -f` + cleanup | `podman rm -f` + cleanup | Cleanup only |
 
-`task restart` is a resume-or-recreate ladder: it resumes the existing
-container when it can — keeping it as-is even when the project image was
-rebuilt underneath it, so a long-running task keeps its in-container
-state.  A stale image is only *warned* about (pointing at recreate +
-restart), not upgraded.  When the resume rung is gone — the container no
-longer exists, or podman refuses to start it — it recreates through the
-normal launch path (workspace kept, gate token reused).  `--recreate`
-skips straight to that rung, the explicit upgrade that picks up a
-rebuilt image.  Headless tasks are the exception — recreating would
-replay their original prompt, so a missing container is an error there.
+`task restart` never replaces a container by default, even if the image
+has been rebuilt. For CLI and Toad tasks:
+
+- `--recreate` replaces the container using the current project image.
+- `--recreate-if-needed` tries to resume first and permits replacement
+  only for a missing container, incompatible input protocol or failed start.
+  Inspection failures do not count as a missing container.
+
+Both options reuse the task ID, gate token and host workspace. Neither
+resets the checkout. Replacement discards container-only changes, including
+unexported work in a sealed workspace. Headless containers cannot be
+recreated because that would replay the original prompt.
 
 ### Container Naming
 
@@ -207,7 +209,7 @@ Staleness is detected by comparing per-layer build-context hashes
 as fallback) — not raw image IDs.  A plain `task restart` resumes the
 container as-is and *warns* when the image has drifted, leaving a
 long-running task on its existing image; `--recreate` picks up the
-rebuilt image by recreating the container in place.  The workspace is
+rebuilt image by recreating the container in place. The host workspace is
 kept either way — no need to delete the task.
 
 ---
@@ -228,7 +230,7 @@ terok login myproject v9krt
 
 ```bash
 terok task stop myproject v9krt     # Graceful stop (container persists)
-terok task restart myproject v9krt  # Resume (or recreate in place if needed)
+terok task restart myproject v9krt  # Resume the same container or report why not
 ```
 
 ### Checking Status

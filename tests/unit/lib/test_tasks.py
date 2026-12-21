@@ -42,6 +42,7 @@ from terok.lib.orchestration.tasks import (
     tasks_meta_dir,
     write_task_meta,
 )
+from terok.lib.util.host_cmd import WORKSPACE_SEED_PENDING
 from terok.lib.util.net import url_host
 from terok.tui.clipboard import (
     copy_to_clipboard_detailed,
@@ -55,7 +56,7 @@ from tests.test_utils import (
     write_project,
 )
 from tests.testfs import CONTAINER_SSH_DIR, MOCK_BASE
-from tests.testnet import FAKE_PEER_PORT, GATE_PORT
+from tests.testnet import EXAMPLE_UPSTREAM_URL, FAKE_PEER_PORT, GATE_PORT
 
 
 def _seed_task_meta(project_name: str, task_id: str) -> None:
@@ -183,29 +184,22 @@ class TestTask:
             [task] = [t for t in get_tasks(project_name) if t.task_id == tid]
             assert task.created_at == meta["created_at"]
 
-    def test_task_new_creates_marker_file(self) -> None:
-        """Verify that task_new() creates the .new-task-marker file.
-
-        The marker file signals to init-ssh-and-repo.sh that this is a fresh
-        task and the workspace should be reset to the latest remote HEAD.
-        See the docstring in task_new() for the full protocol description.
-        """
+    def test_task_new_grants_one_initial_checkout(self) -> None:
+        """Only the host can authorize a clone, including when the cache misses."""
         project_name = "proj_marker"
         with project_env(
-            f"project:\n  id: {project_name}\n",
+            f"project:\n  id: {project_name}\n  security_class: online\ngit:\n  upstream_url: {EXAMPLE_UPSTREAM_URL}\n",
             project_name=project_name,
-        ) as ctx:
-            task_id = task_new(project_name)
-
-            # Verify marker file exists in the workspace subdirectory
-            sandbox_live = ctx.base / "sandbox-live"
-            workspace_dir = sandbox_live / "tasks" / project_name / task_id / "workspace-dangerous"
-            marker_path = workspace_dir / ".new-task-marker"
-            assert marker_path.is_file()
-
-            # Verify marker content explains its purpose
-            marker_content = marker_path.read_text(encoding="utf-8")
-            assert "reset to the latest remote HEAD" in marker_content
+        ):
+            project = load_project(project_name)
+            tid = task_new(project_name)
+            grant = project.tasks_root / tid / WORKSPACE_SEED_PENDING
+            assert grant.is_file()
+            first, *_ = build_task_env_and_volumes(project, tid)
+            assert first["TEROK_INITIAL_CLONE"] == "1"
+            assert not grant.exists()
+            second, *_ = build_task_env_and_volumes(project, tid)
+            assert "TEROK_INITIAL_CLONE" not in second
 
     @staticmethod
     def _patch_task_meta(ctx, project_name: str, tid: str, **updates) -> None:
@@ -524,14 +518,19 @@ class TestTask:
             tid = task_new(project_name)
             sandbox_live = ctx.base / "sandbox-live"
             workspace_dir = sandbox_live / "tasks" / project_name / tid / "workspace-dangerous"
-            assert sorted(p.name for p in workspace_dir.iterdir()) == [".new-task-marker"]
+            assert not any(workspace_dir.iterdir())
             with (
                 _set_state_sequence(mock_runtime, [None, "running"]),
                 mock_git_config(),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.container._agent_runner"
+                ) as sandbox_factory,
             ):
                 task_run_cli(project_name, tid)
 
-            assert sorted(p.name for p in workspace_dir.iterdir()) == [".new-task-marker"]
+            command = captured_runspec(sandbox_factory).command[-1]
+            assert "init-ssh-and-repo.sh && echo __CLI_READY__ && tail" in command
+            assert not any(workspace_dir.iterdir())
             agent_mounts = ctx.base / "sandbox-live" / "mounts"
             assert (agent_mounts / "_claude-config" / "settings.json").is_file()
 
@@ -560,6 +559,137 @@ class TestTask:
             assert meta["ready_at"]
             assert meta["unrestricted"] is True
             assert meta["debug"] is False
+            assert meta["hooks_fired"] == ["pre_start", "post_start", "post_ready"]
+
+    @staticmethod
+    def _first_launch_project(project_name: str):
+        """Create an online project that requests one clone without a local gate."""
+        return project_env(
+            f"project:\n  id: {project_name}\n  security_class: online\ngit:\n  upstream_url: {EXAMPLE_UPSTREAM_URL}\n",
+            project_name=project_name,
+            with_config_file=True,
+            clear_env=True,
+        )
+
+    @pytest.mark.parametrize("refusal", ["image", "credentials"])
+    def test_first_attach_preflight_preserves_checkout_grant(self, mock_runtime, refusal) -> None:
+        """A rebuild request or declined credential prompt isn't a checkout attempt."""
+        project_name = "proj_attach_preflight"
+        with self._first_launch_project(project_name):
+            task_id = task_new(project_name)
+            grant = load_project(project_name).tasks_root / task_id / WORKSPACE_SEED_PENDING
+            mock_runtime.container.return_value.state = None
+            if refusal == "image":
+                mock_runtime.image.return_value.labels.return_value = {}
+            with (
+                mock_git_config(),
+                unittest.mock.patch("terok.lib.core.config.get_vault_bypass", return_value=False),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.environment._confirm_leaked_credentials",
+                    side_effect=SystemExit("declined"),
+                ),
+                pytest.raises(
+                    SystemExit, match="refresh-agents" if refusal == "image" else "declined"
+                ),
+            ):
+                ensure_task_running(project_name, task_id, mode="cli")
+            assert grant.is_file()
+
+    def test_failed_first_cli_init_can_be_explicitly_recreated(self, mock_runtime) -> None:
+        """The runtime retained the container even though init never became ready."""
+        from terok.lib.orchestration.task_runners import restart
+
+        project_name = "proj_failed_cli_init"
+        with self._first_launch_project(project_name):
+            task_id = task_new(project_name)
+            with (
+                mock_git_config(),
+                _set_state_sequence(mock_runtime, [None, "exited"]),
+                pytest.raises(SystemExit, match="failed to start"),
+            ):
+                task_run_cli(project_name, task_id, unrestricted=False)
+            meta, _ = load_task_meta(project_name, task_id)
+            assert meta["mode"] == "cli"
+            assert not meta.get("ready_at")
+            mock_runtime.container.return_value.state = "exited"
+            with (
+                unittest.mock.patch.object(restart, "_sandbox"),
+                unittest.mock.patch.object(restart, "task_run_cli") as launch,
+            ):
+                restart.task_restart(project_name, task_id, fresh=True)
+            launch.assert_called_once_with(project_name, task_id, unrestricted=False, debug=False)
+
+    @pytest.mark.parametrize("competing", [task_run_cli, task_run_toad])
+    def test_toad_launch_excludes_competing_launches(self, mock_runtime, competing) -> None:
+        """Both modes share the same lock from token preparation through mode commit."""
+        project_name = "proj_launch_race"
+        with self._first_launch_project(project_name):
+            task_id = task_new(project_name)
+            container = mock_runtime.container.return_value
+            container.state = None
+            container.running = True
+            container.stream_initial_logs.return_value = True
+
+            def launch(**_kwargs):
+                """Interleave a second caller while the first is launching."""
+                token = load_task_meta(project_name, task_id)[0]["web_token"]
+                with (
+                    unittest.mock.patch("terok.lib.orchestration.task_runners.toad._run_container"),
+                    pytest.raises(SystemExit, match="launch already in progress"),
+                ):
+                    competing(project_name, task_id)
+                assert load_task_meta(project_name, task_id)[0]["web_token"] == token
+                return []
+
+            with (
+                mock_git_config(),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad.assign_web_port",
+                    return_value=FAKE_PEER_PORT,
+                ),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad._run_container", side_effect=launch
+                ),
+            ):
+                task_run_toad(project_name, task_id)
+            assert load_task_meta(project_name, task_id)[0]["mode"] == "toad"
+
+    @pytest.mark.parametrize("override", [None, True])
+    def test_interrupted_first_toad_attach_can_retry_without_reseeding(
+        self, mock_runtime, override
+    ) -> None:
+        """Preparing a web token isn't a successful launch or a second checkout grant."""
+        project_name = "proj_toad_retry"
+        with self._first_launch_project(project_name):
+            task_id = task_new(project_name)
+            container = mock_runtime.container.return_value
+            container.state = None
+            container.running = True
+            container.stream_initial_logs.return_value = True
+            with (
+                mock_git_config(),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad.assign_web_port",
+                    return_value=FAKE_PEER_PORT,
+                ),
+                unittest.mock.patch(
+                    "terok.lib.orchestration.task_runners.toad._run_container",
+                    side_effect=[SystemExit("interrupted"), []],
+                ) as launch,
+            ):
+                with pytest.raises(SystemExit, match="interrupted"):
+                    ensure_task_running(project_name, task_id, mode="toad", unrestricted=False)
+                assert not load_task_meta(project_name, task_id)[0].get("mode")
+                ensure_task_running(project_name, task_id, mode="toad", unrestricted=override)
+
+            first, retry = launch.call_args_list
+            assert first.kwargs["env"]["TEROK_INITIAL_CLONE"] == "1"
+            assert "TEROK_INITIAL_CLONE" not in retry.kwargs["env"]
+            assert ("TEROK_UNRESTRICTED" in retry.kwargs["env"]) is bool(override)
+            meta, _ = load_task_meta(project_name, task_id)
+            assert meta["mode"] == "toad"
+            assert meta["unrestricted"] is bool(override)
+            assert meta["web_token"] and meta["ready_at"]
             assert meta["hooks_fired"] == ["pre_start", "post_start", "post_ready"]
 
     @pytest.mark.parametrize("rename_phase", ["port-allocation", "readiness"])
@@ -618,6 +748,7 @@ class TestTask:
             f"project:\n  id: {project_name}\n  security_class: online\n",
             project_name=project_name,
             with_config_file=True,
+            with_gate=True,
             clear_env=True,
         ):
             tid = task_new(project_name)
@@ -636,6 +767,9 @@ class TestTask:
                 task_run_toad(project_name, tid)
 
             spec = captured_runspec(sandbox_factory)
+            assert (
+                load_task_meta(project_name, tid)[0]["gate_token"] == spec.env["TEROK_GATE_TOKEN"]
+            )
             bash_cmd = spec.command[-1]
             # The in-container supervisor (``terok-toad-entry``) now owns
             # the port wiring; terok only passes --public-url through.

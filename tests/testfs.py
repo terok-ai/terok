@@ -147,5 +147,5 @@ def mock_wizard_project_file(project_name: str) -> Path:
 
 # Task input protocol expected by newly created containers.
 CURRENT_CONTAINER_PROTOCOL = "4"
-CURRENT_INPUT_LABELS = {"ai.terok.inputs-protocol": "1"}
+CURRENT_INPUT_LABELS = {"ai.terok.inputs-protocol": "2"}
 CONTAINER_AGENT_INPUTS = CONTAINER_TEROK_DIR / "input"

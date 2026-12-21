@@ -686,26 +686,35 @@ class TaskActionsMixin(_MixinBase):
         rebuilt; a stale image is warned about, not upgraded.  Use
         ``_action_recreate_task`` to pick up a rebuilt image.
         """
+        from .worker_log_screen import RestartLogScreen
+
         if not self.current_project_name or not self.current_task:
             self.notify("No task selected.")
             return
         pid = self.current_project_name
         tid = self.current_task.task_id
-        self._run_console_action(
+
+        def _on_done(_entry: "ConsoleLogEntry") -> None:
+            self.run_worker(self.refresh_tasks())
+
+        entry = self.dispatch_console_action(
             "terok.tui.worker_actions:task_restart",
             pid,
             tid,
             title=f"Restarting task {tid}",
-            refresh="tasks",
+            on_complete=_on_done,
         )
+        self.push_screen(RestartLogScreen(entry, lambda: self._recreate_task(pid, tid)))
 
     async def _action_recreate_task(self) -> None:
         """Recreate + restart a task container, picking up a rebuilt image."""
         if not self.current_project_name or not self.current_task:
             self.notify("No task selected.")
             return
-        pid = self.current_project_name
-        tid = self.current_task.task_id
+        self._recreate_task(self.current_project_name, self.current_task.task_id)
+
+    def _recreate_task(self, pid: str, tid: str) -> None:
+        """Replace the selected container or the one whose restart was refused."""
         self._run_console_action(
             "terok.tui.worker_actions:task_recreate",
             pid,

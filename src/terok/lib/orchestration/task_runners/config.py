@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from terok.lib.integrations.executor import (
     AgentConfigSpec,
     prepare_agent_config_dir,
+    resolve_agent_value,
     resolve_instructions,
 )
 
@@ -43,6 +44,19 @@ def _str_to_bool(value: object) -> bool:
         normalized = value.strip().lower()
         return normalized != "" and normalized not in _FALSE_STRINGS
     return bool(value)
+
+
+def _launch_unrestricted(project: ProjectConfig, meta: dict, override: bool | None) -> bool:
+    """An explicit choice wins; a retry keeps the prior choice ahead of project defaults."""
+    if override is not None:
+        return override
+    if "unrestricted" in meta:
+        return meta["unrestricted"] is True
+    effective = resolve_agent_config(
+        project.name, agent_config=project.agent_config, project_root=project.root
+    )
+    value = resolve_agent_value("unrestricted", effective, project.default_agent or "claude")
+    return value is None or _str_to_bool(value)
 
 
 def _apply_unrestricted_env(env: dict[str, str]) -> None:
@@ -97,6 +111,7 @@ def _prepare_agent_config(
 
 __all__ = [
     "_apply_unrestricted_env",
+    "_launch_unrestricted",
     "_prepare_agent_config",
     "_str_to_bool",
 ]
