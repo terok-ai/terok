@@ -431,15 +431,19 @@ graph TB
 | Exfiltrate secrets over network | — | Blocks | — | No keys mounted |
 | Escape to host filesystem | — | — | Blocks (rootless, namespaces) | — |
 | Scan internal network | — | Blocks (RFC 1918/4193) | — | — |
-| Tamper with other tasks | — | — | Blocks (separate containers) | — |
+| Tamper with other tasks | — | — | Separate workspaces; shared files remain writable | — |
 | Prompt injection via internet | — | Reduces surface (allowlist) | — | — |
 
 ---
 
 ## Shared Directories
 
-Some configuration needs to be shared across tasks. terok mounts two
-kinds of shared directories into containers:
+### Project share
+
+The new-project wizard offers a [writable project share](shared-dirs.md#project-share)
+for handing files to the operator and other tasks. It defaults to on in
+the wizard, but stays off for projects without a `shared_dir` setting and
+for sealed tasks.
 
 ### Global shared directories
 
@@ -521,7 +525,7 @@ graph TB
 
 Each task:
 
-- Runs in its own container — agents cannot interfere with each other
+- Runs in its own container — tasks can exchange files through the project share
 - Gets its own workspace — a separate clone of the same repo
 - Has its own shield rules — network restrictions are per-container
 - Can use a different agent provider — mix Claude, Codex, and Vibe in

@@ -407,6 +407,7 @@ depends_on = [
     "terok.lib.core.config",
     "terok.lib.core.instructions",
     "terok.lib.core.projects",
+    "terok.lib.integrations.executor",
 ]
 
 # Project infrastructure state (queries podman & filesystem)
@@ -957,7 +958,7 @@ expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", 
 from = ["terok.lib.orchestration.task_runners"]
 
 [[interfaces]]
-expose = ["build_agent_config_stack", "resolve_agent_config"]
+expose = ["build_agent_config_stack", "resolve_agent_config", "resolve_project_instructions"]
 from = ["terok.lib.orchestration.agent_config"]
 
 [[interfaces]]

@@ -1215,19 +1215,11 @@ class ProjectActionsMixin(_MixinBase):
             return
         pid = self.current_project_name
 
-        from terok.lib.api.agents import get_agent, resolve_instructions
-
-        from ..lib.api import resolve_agent_config
+        from ..lib.api import get_project
         from .text_screens import MARKDOWN, TextViewScreen
 
-        project = load_project(pid)
-        effective = resolve_agent_config(
-            pid, agent_config=project.agent_config, project_root=project.root
-        )
-        provider = get_agent(None, default_agent=project.default_agent)
-        text = resolve_instructions(
-            effective, provider.name, project_root=project.root, family=project.known_family
-        )
+        agents = get_project(pid).agents
+        text = agents.resolve_instructions(agents.get_agent().name)
         await self.push_screen(
             TextViewScreen(text, title=f"Resolved instructions — {pid}", language=MARKDOWN)
         )

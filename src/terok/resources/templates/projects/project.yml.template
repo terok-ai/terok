@@ -10,6 +10,10 @@
 project:
   name: "{{PROJECT_NAME}}"
   security_class: "{{SECURITY_CLASS}}"
+{%- if SHARED_DIR == "yes" %}
+
+shared_dir: true
+{%- endif %}
 
 git:
   upstream_url: "{{UPSTREAM_URL}}"

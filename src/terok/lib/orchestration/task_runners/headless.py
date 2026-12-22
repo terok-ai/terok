@@ -24,7 +24,6 @@ from terok.lib.integrations.executor import (
     agent_input_dir,
     prepare_agent_config_dir,
     resolve_agent_value,
-    resolve_instructions,
 )
 
 from ...core import runtime as _rt
@@ -39,7 +38,7 @@ from ...util.ansi import (
 )
 from ...util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME
 from ...util.yaml import load as _yaml_load
-from ..agent_config import resolve_agent_config
+from ..agent_config import resolve_agent_config, resolve_project_instructions
 from ..environment import build_task_env_and_volumes, project_mounts_dir
 from ..hooks import run_hook
 from ..tasks import (
@@ -192,9 +191,7 @@ def task_run_headless(request: HeadlessRunRequest) -> str:
     instr_text = (
         request.instructions
         if request.instructions is not None
-        else resolve_instructions(
-            effective, resolved.name, project_root=project.root, family=project.known_family
-        )
+        else resolve_project_instructions(project, resolved.name, effective)
     )
 
     # Resolve native options and agent-specific instruction delivery.

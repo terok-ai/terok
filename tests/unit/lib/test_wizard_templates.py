@@ -53,6 +53,7 @@ def _full_variables(*, security_class: str, base: str, **overrides: str) -> dict
         "CREDENTIALS_SCOPE": overrides.get("credentials_scope", "shared"),
         "GPUS": overrides.get("gpus", ""),
         "SHIELD_SETS": overrides.get("shield_sets", "recommended"),
+        "SHARED_DIR": overrides.get("shared_dir", "yes"),
     }
 
 

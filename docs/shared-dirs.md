@@ -5,7 +5,7 @@
 
 ## Overview
 
-When a task starts, terok mounts host directories into the container for workspace access and shared agent configuration.
+Tasks can mount host directories for the workspace, project files, and shared agent configuration.
 
 ## Per-Task Workspace
 
@@ -20,6 +20,28 @@ When a task starts, terok mounts host directories into the container for workspa
 > directory from the host.** The safer way to interact with agent work is through
 > the **git gate** — a host-controlled bare repo where agents push their
 > changes for human review before promotion to upstream.
+
+## Project share
+
+The CLI and TUI new-project wizards enable **Share a writable folder across
+this project's tasks** by default. Accepting writes `shared_dir: true` at
+the top level of `project.yml`. Declining leaves it out. Existing projects
+are unchanged: an absent key or `false` disables the share.
+
+With `true`, terok creates `_shared/` under the project's tasks root on
+first use. You can also set `shared_dir` to an absolute host directory.
+Run `terok project list` to see the configured host path as `shared=…`.
+Sealed tasks never mount the share.
+
+When mounted, the share is available as `$TEROK_SHARED_DIR` (`/shared`).
+The bundled instructions ask agents to save standalone deliverables under
+`$TEROK_SHARED_DIR/$TASK_ID/` and report verified paths. For example,
+`/shared/v9krt/report.pdf` is available on the host as
+`<tasks_root>/_shared/v9krt/report.pdf` with the wizard default.
+
+**Task subdirectories keep files organized, not private.** Other tasks
+in the project can read, change, or delete them. Keep secrets out of the
+share and treat files there as untrusted.
 
 ## Shared Agent Configuration Directories
 

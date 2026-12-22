@@ -579,7 +579,11 @@ class RawProjectYaml(BaseModel):
     default_shell: str | None = Field(default=None, description=_DEFAULT_SHELL_DESCRIPTION)
     shared_dir: bool | str | None = Field(
         default=None,
-        description="Shared directory for multi-agent IPC (``true`` = auto-create under tasks root, or absolute path)",
+        description=(
+            "Writable folder shared by the host and project tasks. The wizard sets ``true`` "
+            "to create it under the tasks root. An absolute path selects a host folder. "
+            "Omit or set ``false`` to disable. Sealed tasks never mount it."
+        ),
     )
     agent: dict[str, Any] = Field(
         default_factory=dict,

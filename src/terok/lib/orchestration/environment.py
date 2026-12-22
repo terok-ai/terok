@@ -703,7 +703,6 @@ class TaskEnvironment:
         """
         project = self.project
         task_id = self.task_id
-        sealed = project.is_sealed
         mounts_dir = project_mounts_dir(project)
 
         task_dir = project.tasks_root / str(task_id)
@@ -781,7 +780,7 @@ class TaskEnvironment:
                 vault_transport=vault_transport,
                 vault_required=not vault_bypass,
                 unrestricted=False,  # task_runners resolves per-provider config
-                shared_dir=None if sealed else project.shared_dir,
+                shared_dir=project.task_shared_dir,
                 envs_dir=mounts_dir,
                 timezone=project.timezone,
                 enabled_vault_patch_providers=enabled_patch_providers,

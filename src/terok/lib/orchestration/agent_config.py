@@ -11,13 +11,17 @@ into [`prepare_agent_config_dir`][terok_executor.prepare_agent_config_dir].
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from terok_util import ConfigStack
 from terok_util.config_stack import ConfigScope
 
 from terok.lib.core.config import get_global_agent_config
 from terok.lib.core.instructions import with_global_instructions
+from terok.lib.integrations.executor import resolve_instructions
+
+if TYPE_CHECKING:
+    from terok.lib.core.projects import ProjectConfig
 
 
 def build_agent_config_stack(
@@ -75,3 +79,16 @@ def resolve_agent_config(
         project_root=project_root,
         cli_overrides=cli_overrides,
     ).resolve()
+
+
+def resolve_project_instructions(
+    project: ProjectConfig, agent_name: str, effective: dict[str, Any]
+) -> str:
+    """Render the same project-aware defaults for launches and previews."""
+    return resolve_instructions(
+        effective,
+        agent_name,
+        project_root=project.root,
+        family=project.known_family,
+        has_shared_dir=project.task_shared_dir is not None,
+    )
