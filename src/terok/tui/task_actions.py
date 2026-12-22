@@ -34,6 +34,7 @@ from ..lib.api import (
     task_run_headless,
     wait_for_container_exit,
 )
+from .console_log import Remedy
 from .screens import (
     AgentSelectionScreen,
     LoginProgressScreen,
@@ -44,6 +45,7 @@ from .screens import (
 )
 from .tmux_session import rename_login_window
 from .widgets import TaskList
+from .worker_actions import RECREATE_REQUIRED_EXIT
 
 if TYPE_CHECKING:
     from textual.app import App
@@ -191,6 +193,7 @@ class TaskActionsMixin(_MixinBase):
             title: str,
             refresh: str | None = ...,
             on_complete: Callable[[], None] | None = ...,
+            remedies: dict[int, Remedy] | None = ...,
         ) -> None: ...
         def dispatch_console_action(
             self,
@@ -199,6 +202,7 @@ class TaskActionsMixin(_MixinBase):
             title: str,
             on_complete: Callable[[ConsoleLogEntry], None] | None = ...,
             env: dict[str, str] | None = ...,
+            remedies: dict[int, Remedy] | None = ...,
         ) -> ConsoleLogEntry: ...
         def _launch_terminal_session(self, *args: Any, **kwargs: Any) -> Any: ...
         def _save_selection_state(self) -> None: ...
@@ -254,7 +258,8 @@ class TaskActionsMixin(_MixinBase):
 
         The container start runs as a captured ConsoleLog entry — it
         stays in the background; the launch modal's "Show log" button is
-        the only thing that foregrounds it.
+        the only thing that foregrounds it.  A launch question waits for
+        **Answer prompt**, in the modal or in the log.
 
         The launch screen is pushed *immediately* with a placeholder
         (loading) agent dropdown; the slow ``installed_agents`` lookup
@@ -422,7 +427,8 @@ class TaskActionsMixin(_MixinBase):
         """Create a Toad task and start its container in the background.
 
         The container start runs as a captured ConsoleLog entry \u2014 view
-        it from the ``Console output`` command if it needs inspecting.
+        it from the ``Console output`` command if it needs inspecting.  A
+        launch question waits there for **Answer prompt**.
         """
         pid = self.current_project_name
         if not pid:
@@ -684,40 +690,45 @@ class TaskActionsMixin(_MixinBase):
 
         Keeps the container as-is even when the project image was
         rebuilt; a stale image is warned about, not upgraded.  Use
-        ``_action_recreate_task`` to pick up a rebuilt image.
+        ``_action_recreate_task`` to pick up a rebuilt image.  A refusal
+        offers **Recreate** for this task, not the selection; taken later,
+        it leaves a recovered task alone and replaces only if still needed.
         """
-        from .worker_log_screen import RestartLogScreen
-
         if not self.current_project_name or not self.current_task:
             self.notify("No task selected.")
             return
         pid = self.current_project_name
         tid = self.current_task.task_id
-
-        def _on_done(_entry: "ConsoleLogEntry") -> None:
-            self.run_worker(self.refresh_tasks())
-
-        entry = self.dispatch_console_action(
+        self._run_console_action(
             "terok.tui.worker_actions:task_restart",
             pid,
             tid,
             title=f"Restarting task {tid}",
-            on_complete=_on_done,
+            refresh="tasks",
+            remedies={
+                RECREATE_REQUIRED_EXIT: Remedy(
+                    "recreate the container",
+                    "R",
+                    lambda: self._run_console_action(
+                        "terok.tui.worker_actions:task_recover",
+                        pid,
+                        tid,
+                        title=f"Recreating task {tid} if still needed",
+                        refresh="tasks",
+                    ),
+                )
+            },
         )
-        self.push_screen(RestartLogScreen(entry, lambda: self._recreate_task(pid, tid)))
 
     async def _action_recreate_task(self) -> None:
         """Recreate + restart a task container, picking up a rebuilt image."""
         if not self.current_project_name or not self.current_task:
             self.notify("No task selected.")
             return
-        self._recreate_task(self.current_project_name, self.current_task.task_id)
-
-    def _recreate_task(self, pid: str, tid: str) -> None:
-        """Replace the selected container or the one whose restart was refused."""
+        tid = self.current_task.task_id
         self._run_console_action(
             "terok.tui.worker_actions:task_recreate",
-            pid,
+            self.current_project_name,
             tid,
             title=f"Recreating task {tid}",
             refresh="tasks",

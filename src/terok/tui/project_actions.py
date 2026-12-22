@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from textual.app import App
 
     from ..lib.api import AuthSession
-    from .console_log import ConsoleLogEntry
+    from .console_log import ConsoleLogEntry, Remedy
     from .text_screens import EditedText
     from .wizard_screens import ProjectReviewScreen
 
@@ -239,6 +239,7 @@ class ProjectActionsMixin(_MixinBase):
             title: str,
             on_complete: Callable[[ConsoleLogEntry], None] | None = None,
             env: dict[str, str] | None = None,
+            remedies: dict[int, Remedy] | None = None,
         ) -> ConsoleLogEntry: ...
 
     # ---------- Shared helpers ----------
@@ -250,6 +251,8 @@ class ProjectActionsMixin(_MixinBase):
         title: str,
         refresh: str | None = "project_state",
         on_complete: Callable[[], None] | None = None,
+        env: dict[str, str] | None = None,
+        remedies: dict[int, Remedy] | None = None,
     ) -> None:
         """Dispatch a Type-1 action as a captured child process and open its log view.
 
@@ -265,7 +268,8 @@ class ProjectActionsMixin(_MixinBase):
 
         *refresh* picks the derived state to re-pull on completion —
         ``"project_state"`` (default), ``"tasks"``, ``"vault_status"``,
-        or ``None`` for no refresh.
+        or ``None`` for no refresh.  *env* and *remedies* pass through to
+        [`dispatch_console_action`][terok.tui.console_log.ConsoleLogMixin.dispatch_console_action].
         """
         from .worker_log_screen import WorkerLogScreen
 
@@ -279,7 +283,9 @@ class ProjectActionsMixin(_MixinBase):
             if on_complete is not None:
                 on_complete()
 
-        entry = self.dispatch_console_action(ref, *args, title=title, on_complete=_finished)
+        entry = self.dispatch_console_action(
+            ref, *args, title=title, on_complete=_finished, env=env, remedies=remedies
+        )
         self.push_screen(WorkerLogScreen(entry))
 
     async def _launch_terminal_session(

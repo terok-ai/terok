@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from terok.lib.integrations.executor import CLAUDE_OAUTH_UNROUTED_ENV, CLAUDE_OAUTH_UNROUTED_ON
+from tests.testfs import MOCK_BASE
 from tests.testnet import VAULT_LOOPBACK_URL
 
 
@@ -570,3 +571,24 @@ class TestLeakedCredentialsScan:
             _confirm_leaked_credentials(Path("/tmp/terok-testing/mounts"))
 
         assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("switched", [False, True])
+def test_preflight_stops_when_the_mount_switches_while_asking(switched: bool) -> None:
+    """A replacement launch re-reads the project; its answer must cover that mount."""
+    from terok.lib.orchestration import environment
+
+    shared = SimpleNamespace(name="proj", credentials_scope="shared")
+    scoped = SimpleNamespace(
+        name="proj", credentials_scope="project", project_mounts_dir=MOCK_BASE / "proj-mounts"
+    )
+    with (
+        patch.object(environment, "_confirm_leaked_credentials") as asked,
+        patch.object(environment, "load_project", return_value=scoped if switched else shared),
+    ):
+        if switched:
+            with pytest.raises(SystemExit, match="changed its credential mount"):
+                environment.confirm_leaked_credentials(shared)
+        else:
+            environment.confirm_leaked_credentials(shared)
+    asked.assert_called_once_with(environment.sandbox_live_mounts_dir())

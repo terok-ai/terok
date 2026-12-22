@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from terok.lib.orchestration.hooks import _build_hook_env, _record_hook, run_hook
+from terok.lib.util.confirm import ASSUME_YES_ENV, QUESTION_FD_ENV
 
 
 class TestBuildHookEnv:
@@ -43,6 +44,14 @@ class TestBuildHookEnv:
         monkeypatch.setenv("MY_CUSTOM_VAR", "hello")
         env = _build_hook_env("p", "1", "cli", "c", "post_start")
         assert env["MY_CUSTOM_VAR"] == "hello"
+
+    @pytest.mark.parametrize("answers", [ASSUME_YES_ENV, QUESTION_FD_ENV])
+    def test_leaves_launch_answers_behind(
+        self, monkeypatch: pytest.MonkeyPatch, answers: str
+    ) -> None:
+        """``--yes`` and the TUI's connection serve this launch, not one a hook starts."""
+        monkeypatch.setenv(answers, "3")
+        assert answers not in _build_hook_env("p", "1", "cli", "c", "pre_start")
 
 
 class TestRecordHook:

@@ -25,6 +25,12 @@ starts the pump, nothing more.  Showing a live view is always a
 separate, explicit step — so a background action (e.g. the CLI-task
 launch modal's container start) stays in the background unless the
 user asks for it.
+
+What the operator can do about an outcome travels with the entry, not
+with whichever screen happens to show it: a pending question
+([`add_input`][terok.tui.console_log.ConsoleLogEntry.add_input]) and a
+[`Remedy`][terok.tui.console_log.Remedy] offered for a particular exit
+code.  Every view renders them, so reopening a log never loses them.
 """
 
 from __future__ import annotations
@@ -35,6 +41,7 @@ import itertools
 import json
 import os
 import shlex
+import socket
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -43,11 +50,15 @@ from typing import TYPE_CHECKING
 
 from textual import work
 
+from ..lib.util.confirm import QUESTION_FD_ENV
 from ..lib.util.subprocess_env import child_process_env
 from .askpass_protocol import ACTION_ID_ENV
+from .questions import answer_questions
 
 if TYPE_CHECKING:
     from textual.app import App
+
+    from .pending_prompt import PendingPrompts
 
     _MixinBase = App
 else:
@@ -64,6 +75,30 @@ class LogStatus(enum.Enum):
     WAITING = "needs input"
     DONE = "done"
     FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Remedy:
+    """A follow-up the operator may choose once an action exits with a particular code.
+
+    The exit code is the marker — set by the action, never parsed from
+    its output.  *key* is an uppercase letter, typed with Shift, so a
+    stray keypress cannot take the remedy.
+    """
+
+    label: str
+    """What the remedy does, as a lowercase verb phrase: ``"recreate the container"``."""
+
+    key: str
+    """The uppercase key that takes the remedy in a log view."""
+
+    action: Callable[[], None]
+    """Runs the remedy, typically by dispatching a new action."""
+
+    @property
+    def key_display(self) -> str:
+        """The key as the operator types it: ``"Shift+R"``."""
+        return f"Shift+{self.key}"
 
 
 def worker_argv(ref: str, args: Sequence[object]) -> list[str]:
@@ -110,6 +145,12 @@ class ConsoleLogEntry:
     ended_at: float | None = None
     """``time.monotonic()`` at completion; ``None`` while running."""
 
+    remedies: dict[int, Remedy] = field(default_factory=dict)
+    """Follow-ups by exit code; the one matching the outcome is offered once."""
+
+    seen: bool = False
+    """Whether a view has shown the operator how the action ended."""
+
     _line_subs: list[Callable[[str], None]] = field(default_factory=list, repr=False)
     _finish_subs: list[Callable[[], None]] = field(default_factory=list, repr=False)
     _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
@@ -120,6 +161,33 @@ class ConsoleLogEntry:
     def running(self) -> bool:
         """``True`` while the child process has not yet exited."""
         return self.status in (LogStatus.RUNNING, LogStatus.WAITING)
+
+    @property
+    def unseen_failure(self) -> bool:
+        """A failure no view has shown yet — it outlasts its toast until one does."""
+        return self.status is LogStatus.FAILED and not self.seen
+
+    @property
+    def remedy(self) -> Remedy | None:
+        """The follow-up offered for how the action exited, until the operator takes it."""
+        return None if self.exit_code is None else self.remedies.get(self.exit_code)
+
+    def mark_seen(self) -> None:
+        """Record that a view has shown the outcome, so it stops asking for attention."""
+        if not self.seen and not self.running:
+            self.seen = True
+            self._state_changed()
+
+    def take_remedy(self) -> None:
+        """Run the offered remedy once; later views no longer offer it.
+
+        Taking it answers the failure, so it stops asking for attention too.
+        """
+        if (remedy := self.remedy) is not None:
+            self.remedies.clear()
+            self.seen = True
+            self._state_changed()
+            remedy.action()
 
     @property
     def pending_inputs(self) -> int:
@@ -167,13 +235,16 @@ class ConsoleLogEntry:
             callback(line)
 
     def finish(self, exit_code: int) -> None:
-        """Mark the entry finished with *exit_code*, notify, drop subscribers."""
+        """Mark the entry finished with *exit_code*, notify, drop output subscribers.
+
+        State subscribers stay: whether the outcome was seen and whether its
+        remedy was taken still change afterwards.
+        """
         self.exit_code = exit_code
         self.status = LogStatus.DONE if exit_code == 0 else LogStatus.FAILED
         self.ended_at = time.monotonic()
         self._inputs.clear()
         self._state_changed()
-        self._state_subs.clear()
         for callback in tuple(self._finish_subs):
             callback()
         self._line_subs.clear()
@@ -232,13 +303,25 @@ class ConsoleLogRegistry:
         self._ids = itertools.count(1)
         self._subscribers: set[Callable[[], None]] = set()
 
-    def create(self, title: str, argv: list[str], command: str) -> ConsoleLogEntry:
+    def create(
+        self,
+        title: str,
+        argv: list[str],
+        command: str,
+        remedies: dict[int, Remedy] | None = None,
+    ) -> ConsoleLogEntry:
         """Register a new ``RUNNING`` entry and return it.
 
         *command* is the human-readable display string; *argv* is what
-        actually runs.
+        actually runs; *remedies* are offered by exit code.
         """
-        entry = ConsoleLogEntry(id=next(self._ids), title=title, argv=list(argv), command=command)
+        entry = ConsoleLogEntry(
+            id=next(self._ids),
+            title=title,
+            argv=list(argv),
+            command=command,
+            remedies=dict(remedies or {}),
+        )
         self._entries.append(entry)
         entry.subscribe_state(self._changed)
         self._changed()
@@ -268,6 +351,11 @@ class ConsoleLogRegistry:
         """Currently-running entries, most-recent first."""
         return [entry for entry in self.entries if entry.running]
 
+    @property
+    def unseen_failures(self) -> list[ConsoleLogEntry]:
+        """Failed entries no view has shown yet, most-recent first."""
+        return [entry for entry in self.entries if entry.unseen_failure]
+
 
 class ConsoleLogMixin(_MixinBase):
     """Dispatch helpers that run an action as a captured child process.
@@ -281,6 +369,7 @@ class ConsoleLogMixin(_MixinBase):
 
     if TYPE_CHECKING:
         console_logs: ConsoleLogRegistry
+        pending_prompts: PendingPrompts
 
     def dispatch_console_action(
         self,
@@ -289,6 +378,7 @@ class ConsoleLogMixin(_MixinBase):
         title: str,
         on_complete: Callable[[ConsoleLogEntry], None] | None = None,
         env: dict[str, str] | None = None,
+        remedies: dict[int, Remedy] | None = None,
     ) -> ConsoleLogEntry:
         """Dispatch a referenced callable as a captured background child process.
 
@@ -310,13 +400,19 @@ class ConsoleLogMixin(_MixinBase):
         child's env (e.g. the askpass wiring a personal-SSH gate-sync
         needs); ``PYTHONPATH`` is still forced last (see
         [`child_process_env`][terok.lib.util.subprocess_env.child_process_env]).
+
+        *remedies*, if given, maps exit codes to the
+        [`Remedy`][terok.tui.console_log.Remedy] every view of the entry
+        offers once the child exits with that code.
         """
         command = " ".join([ref, *(str(arg) for arg in args)])
         env = {
             "PYTHONPATH": os.pathsep.join(sys.path),
             **(env or {}),
         }
-        return self._dispatch_console(worker_argv(ref, args), command, title, on_complete, env)
+        return self._dispatch_console(
+            worker_argv(ref, args), command, title, on_complete, env, remedies
+        )
 
     def dispatch_console_command(
         self,
@@ -331,7 +427,7 @@ class ConsoleLogMixin(_MixinBase):
         Same UI-free contract as
         [`dispatch_console_action`][terok.tui.console_log.ConsoleLogMixin.dispatch_console_action].
         """
-        return self._dispatch_console(list(argv), shlex.join(argv), title, on_complete, None)
+        return self._dispatch_console(list(argv), shlex.join(argv), title, on_complete, None, None)
 
     def _dispatch_console(
         self,
@@ -340,9 +436,10 @@ class ConsoleLogMixin(_MixinBase):
         title: str,
         on_complete: Callable[[ConsoleLogEntry], None] | None,
         env: dict[str, str] | None,
+        remedies: dict[int, Remedy] | None,
     ) -> ConsoleLogEntry:
         """Register the entry and kick off the app-scoped pump worker."""
-        entry = self.console_logs.create(title, argv, command)
+        entry = self.console_logs.create(title, argv, command, remedies)
         self._pump_console_entry(entry, on_complete, env)
         return entry
 
@@ -359,6 +456,10 @@ class ConsoleLogMixin(_MixinBase):
         from the controlling terminal so nothing below it can reach
         ``/dev/tty`` and draw over the Textual frame.  *env* layers
         extra variables onto [`child_process_env`][terok.lib.util.subprocess_env.child_process_env].
+
+        The child inherits one end of a private connection for its
+        questions ([`answer_questions`][terok.tui.questions.answer_questions]);
+        nothing else holds it, so its questions are its own.
         """
         # Force ANSI colour out of the child even though stdout=PIPE
         # makes ``isatty()`` return False — most Rich/click-based CLIs
@@ -372,6 +473,7 @@ class ConsoleLogMixin(_MixinBase):
             **(env or {}),
             ACTION_ID_ENV: str(entry.id),
         }
+        asker, answerer = socket.socketpair()
         try:
             proc = await asyncio.create_subprocess_exec(
                 *entry.argv,
@@ -379,20 +481,28 @@ class ConsoleLogMixin(_MixinBase):
                 stderr=asyncio.subprocess.STDOUT,
                 stdin=asyncio.subprocess.DEVNULL,
                 start_new_session=True,
-                env=child_process_env(env),
+                pass_fds=(asker.fileno(),),
+                env=child_process_env({**env, QUESTION_FD_ENV: str(asker.fileno())}),
             )
         except OSError as exc:
+            answerer.close()
             entry.append(f"[failed to launch] {exc}")
             self._finalise_console_entry(entry, 127, on_complete)
             return
+        finally:
+            asker.close()
 
-        stdout = proc.stdout
-        if stdout is None:  # pragma: no cover - stdout=PIPE above guarantees non-None
-            self._finalise_console_entry(entry, await proc.wait(), on_complete)
-            return
-        async for raw in stdout:
-            entry.append(raw.decode(errors="replace").rstrip("\n"))
-        self._finalise_console_entry(entry, await proc.wait(), on_complete)
+        questions = asyncio.create_task(answer_questions(self.pending_prompts, entry, answerer))
+        try:
+            stdout = proc.stdout
+            if stdout is not None:  # stdout=PIPE above guarantees it
+                async for raw in stdout:
+                    entry.append(raw.decode(errors="replace").rstrip("\n"))
+            exit_code = await proc.wait()
+        finally:
+            questions.cancel()
+            await asyncio.gather(questions, return_exceptions=True)
+        self._finalise_console_entry(entry, exit_code, on_complete)
 
     def _finalise_console_entry(
         self,

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import enum
 import logging
 import os
 import socket as _socket
@@ -26,13 +25,11 @@ from typing import TYPE_CHECKING
 
 from terok_util import find_host_tool
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
-from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ..lib.api import get_config
 from . import askpass_protocol as proto
+from .pending_prompt import PendingPromptModal, PendingPrompts
 
 if TYPE_CHECKING:
     from textual.app import App
@@ -113,13 +110,7 @@ def locate_helper_bin() -> Path:
 # ── modal ─────────────────────────────────────────────────────────────
 
 
-class PromptDisposition(enum.Enum):
-    """A deferred prompt remains pending without answering or cancelling SSH."""
-
-    LATER = "later"
-
-
-class AskpassModal(ModalScreen["str | None | PromptDisposition"]):
+class AskpassModal(PendingPromptModal[str]):
     """Collect a passphrase, cancel SSH, or defer an action's pending prompt.
 
     The prompt text comes straight from OpenSSH (e.g.
@@ -127,92 +118,24 @@ class AskpassModal(ModalScreen["str | None | PromptDisposition"]):
     verbatim so users recognise which key is being unlocked.
     """
 
-    BINDINGS = [
-        Binding("escape", "cancel", "Close"),
-    ]
+    HEADING = "SSH passphrase"
 
-    CSS = """
-    AskpassModal {
-        align: center middle;
-    }
+    def compose_answer(self) -> ComposeResult:
+        """The password field."""
+        yield Input(password=True, id="askpass-input")
 
-    #askpass-dialog {
-        width: 70;
-        max-width: 100%;
-        height: auto;
-        border: heavy $primary;
-        border-title-align: right;
-        background: $surface;
-        padding: 1 2;
-    }
-
-    #askpass-prompt {
-        margin-bottom: 1;
-        color: $text-muted;
-    }
-
-    #askpass-buttons {
-        height: 3;
-        align-horizontal: right;
-        margin-top: 1;
-    }
-
-    #askpass-buttons Button {
-        margin-left: 1;
-    }
-    """
-
-    def __init__(self, prompt: str, *, allow_defer: bool = False) -> None:
-        """Build the modal with *prompt* as the shown label."""
-        super().__init__()
-        self._prompt = prompt
-        self._allow_defer = allow_defer
-        self._expired = False
-
-    def compose(self) -> ComposeResult:
-        """Lay out the prompt, password input, and answer/cancel/defer controls."""
-        dialog = Vertical(id="askpass-dialog")
-        dialog.border_title = "SSH passphrase"
-        with dialog:
-            # markup=False — OpenSSH prompts contain paths like
-            # "Enter passphrase for '/home/.../id_ed25519':" and Rich would
-            # otherwise interpret any "[...]" inside the path as its markup
-            # syntax.  We want to show the prompt verbatim.
-            yield Static(self._prompt, id="askpass-prompt", markup=False)
-            yield Input(password=True, id="askpass-input")
-            with Horizontal(id="askpass-buttons"):
-                if self._allow_defer:
-                    yield Button("Later", id="askpass-later", variant="default")
-                yield Button("Cancel", id="askpass-cancel", variant="default")
-                yield Button("Unlock", id="askpass-ok", variant="primary")
+    def compose_buttons(self) -> ComposeResult:
+        """Cancel SSH, or unlock the key."""
+        yield Button("Cancel", id="askpass-cancel", variant="default")
+        yield Button("Unlock", id="askpass-ok", variant="primary")
 
     def on_mount(self) -> None:
         """Focus the input so the user can type immediately."""
         self.query_one("#askpass-input", Input).focus()
 
-    def action_cancel(self) -> None:
-        """Hide a reachable pending prompt; otherwise cancel the SSH request."""
-        self.dismiss(PromptDisposition.LATER if self._allow_defer else None)
-
-    def expire(self) -> None:
-        """Close a disconnected request without popping an unrelated screen."""
-        self._expired = True
-        if self.is_mounted and self.app.screen is self:
-            self.dismiss(None)
-
-    def on_screen_resume(self) -> None:
-        """Discard a disconnected prompt when an overlaid screen closes."""
-        if self._expired:
-            self.dismiss(None)
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        """Answer, cancel, or postpone the pending SSH request."""
-        if event.button.id == "askpass-cancel":
-            self.dismiss(None)
-        elif event.button.id == "askpass-later":
-            self.dismiss(PromptDisposition.LATER)
-        elif event.button.id == "askpass-ok":
-            self.dismiss(self.query_one("#askpass-input", Input).value)
+    def answer(self, button_id: str | None) -> str | None:
+        """Unlock answers with the typed passphrase; Cancel cancels SSH."""
+        return self.query_one("#askpass-input", Input).value if button_id == "askpass-ok" else None
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         """Enter in the input field accepts the passphrase — same as clicking Unlock."""
@@ -234,6 +157,7 @@ class AskpassService:
         self,
         app: App,
         *,
+        prompts: PendingPrompts | None = None,
         socket_path: Path | None = None,
         helper_bin: Path | None = None,
     ) -> None:
@@ -243,12 +167,14 @@ class AskpassService:
         [`start`][terok.tui.askpass_service.AskpassService.start] / [`helper_bin`][terok.tui.askpass_service.AskpassService.helper_bin] access — the service is
         created at TUI mount but often never started, so we shouldn't
         fail the whole TUI if the helper happens to be missing.
+        *prompts* is shared with the app's other pending requests, so only
+        one dialog opens at a time.
         """
         self._app = app
+        self._prompts = prompts or PendingPrompts(app)
         self._socket_path = socket_path or default_socket_path()
         self._helper_bin = helper_bin
         self._server: asyncio.AbstractServer | None = None
-        self._modal_lock = asyncio.Lock()
         self._clients: set[asyncio.Task] = set()
 
     @property
@@ -362,43 +288,39 @@ class AskpassService:
     ) -> None:
         """Notify without stealing focus; expose the prompt on its console action."""
         entry = self._request_action(request.action_id)
-        answer: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
         disconnected = asyncio.create_task(reader.read())
-        prompt_task: asyncio.Task | None = None
-
-        def open_prompt() -> None:
-            """Open one native dialog or point to the existing desktop prompt."""
-            nonlocal prompt_task
-            if request.external:
-                self._app.notify("Answer the SSH prompt in your desktop dialog.", timeout=10)
-            elif not answer.done() and (prompt_task is None or prompt_task.done()):
-                prompt_task = asyncio.create_task(
-                    self._show_prompt(request.prompt, answer, allow_defer=entry is not None)
-                )
-
         try:
-            if entry is not None:
-                entry.add_input(request.request_id, open_prompt)
-            destination = "desktop dialog" if request.external else "Console output"
-            title = entry.title if entry is not None else "SSH"
-            self._app.notify(
-                f"{title} needs input — open {destination}.", severity="warning", timeout=10
-            )
             if request.external:
-                await disconnected
-            else:
-                if entry is None:
-                    # No console row exists to reopen an unattributed prompt.
-                    open_prompt()
-                await self._reply_when_answered(request.request_id, answer, disconnected, writer)
+                await self._track_desktop_prompt(entry, disconnected)
+                return
+            answer = await self._prompts.ask(
+                entry, AskpassModal, request.prompt, disconnected, subject="SSH"
+            )
+            if not disconnected.done():
+                reply = (
+                    proto.make_cancel(request.request_id)
+                    if answer is None
+                    else proto.make_answer(request.request_id, answer)
+                )
+                writer.write(proto.encode(reply))
+                await writer.drain()
         finally:
-            if entry is not None:
-                entry.remove_input(request.request_id)
-            answer.cancel()
-            tasks = [disconnected, *([prompt_task] if prompt_task else [])]
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            disconnected.cancel()
+            await asyncio.gather(disconnected, return_exceptions=True)
+
+    async def _track_desktop_prompt(
+        self, entry: ConsoleLogEntry | None, disconnected: asyncio.Task[bytes]
+    ) -> None:
+        """Keep the action waiting while the desktop dialog, which answers SSH itself, is open."""
+
+        def point_to_dialog() -> None:
+            """**Answer prompt** points to the dialog already on the desktop."""
+            self._app.notify("Answer the SSH prompt in your desktop dialog.", timeout=10)
+
+        with self._prompts.waiting(
+            entry, point_to_dialog, subject="SSH", destination="desktop dialog"
+        ):
+            await disconnected
 
     def _request_action(self, action_id: int | None) -> ConsoleLogEntry | None:
         """Associate a question only with an action that is still active."""
@@ -407,44 +329,3 @@ class AskpassService:
             return None
         entry = registry.get(action_id)
         return entry if entry is not None and entry.running else None
-
-    async def _reply_when_answered(
-        self,
-        request_id: str,
-        answer: asyncio.Future[str | None],
-        disconnected: asyncio.Task[bytes],
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        """Return the operator's answer unless the requesting helper has disconnected."""
-        await asyncio.wait((answer, disconnected), return_when=asyncio.FIRST_COMPLETED)
-        if disconnected.done():
-            return
-        value = answer.result()
-        reply = (
-            proto.make_cancel(request_id) if value is None else proto.make_answer(request_id, value)
-        )
-        writer.write(proto.encode(reply))
-        await writer.drain()
-
-    async def _show_prompt(
-        self, prompt: str, answer: asyncio.Future[str | None], *, allow_defer: bool
-    ) -> None:
-        """Serialize requested dialogs; Later leaves the SSH request pending."""
-        async with self._modal_lock:
-            result: asyncio.Future[str | None | PromptDisposition] = (
-                asyncio.get_running_loop().create_future()
-            )
-            modal = AskpassModal(prompt, allow_defer=allow_defer)
-
-            def on_dismissed(value: str | None | PromptDisposition) -> None:
-                """Deliver the dialog outcome unless its request was disconnected."""
-                if not result.done():
-                    result.set_result(value)
-
-            self._app.push_screen(modal, on_dismissed)
-            try:
-                value = await result
-                if value is not PromptDisposition.LATER and not answer.done():
-                    answer.set_result(value)
-            finally:
-                modal.expire()

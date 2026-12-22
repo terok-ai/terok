@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 from textual.app import App
-from textual.widgets import Input, TextArea
+from textual.widgets import Button, Input, Static, TextArea
 
 from terok.tui import screens
 from terok.tui.console_log import ConsoleLogEntry
@@ -69,7 +69,10 @@ async def test_name_and_prompt_are_visible_with_name_initially_focused(
         status = app.launch.query_one("#launch-status")
         prompt = app.launch.query_one("#launch-prompt", TextArea)
         dialog = app.launch.query_one("#launch-dialog")
-        controls = [name, prompt, *app.launch.query("#launch-buttons Button")]
+        buttons = [
+            button for button in app.launch.query("#launch-buttons Button") if button.display
+        ]
+        controls = [name, prompt, *buttons]
         dimensions = "\n".join(
             f"{control.id}: {control.region}" for control in [dialog, status, *controls]
         )
@@ -248,3 +251,72 @@ async def test_failed_rename_restores_previous_name_and_dismisses_cleanly(
     rename.assert_called_once_with("project", "7", "updated-name")
     app.notify.assert_called_once()
     assert app.result == ("project", "7", "initial-name", "project-cli-7", None, None)
+
+
+def _start(entry_id: int = 1, **fields: object) -> ConsoleLogEntry:
+    """Build the background start action the dialog follows."""
+    return ConsoleLogEntry(
+        id=entry_id, title="Starting task", argv=[], command="terok task run-cli", **fields
+    )
+
+
+def _status(app: _LaunchHost) -> Static:
+    """The dialog's status line."""
+    return app.launch.query_one("#launch-status", Static)
+
+
+async def test_a_question_from_the_start_is_offered_without_taking_focus(app, rename) -> None:
+    """The operator learns the start waits for them, and answers when they choose."""
+    entry = _start()
+    app.launch._console_entry = entry
+    opened: list[str] = []
+    async with app.run_test(size=(100, 40)) as pilot:
+        answer = app.launch.query_one("#btn-answer", Button)
+        assert not answer.display
+        entry.add_input("passphrase", lambda: opened.append("passphrase"))
+        await pilot.pause()
+
+        assert str(_status(app).content) == "Status: Waiting for your answer"
+        assert _status(app).has_class("-waiting")
+        assert answer.display
+        assert app.focused is app.launch.query_one("#launch-name", Input)
+        await pilot.click("#btn-answer")
+        assert opened == ["passphrase"]
+
+        entry.remove_input("passphrase")
+        await pilot.pause()
+        assert not answer.display
+        assert not _status(app).has_class("-waiting")
+
+
+async def test_a_failed_start_says_so_and_stops_polling(app, rename) -> None:
+    """A failure shows at once, and a late readiness probe cannot enable Login."""
+    entry = _start()
+    app.launch._console_entry = entry
+    async with app.run_test(size=(100, 40)) as pilot:
+        entry.finish(3)
+        await pilot.pause()
+
+        assert str(_status(app).content) == "Status: Failed to start (exit 3)"
+        assert _status(app).has_class("-failed")
+        assert app.launch.query_one("#btn-show-log", Button).variant == "error"
+        assert app.launch._poll_timer is None
+        await app.launch._poll_status()
+        assert app.launch.query_one("#btn-login", Button).disabled
+        assert _status(app).has_class("-failed")
+
+
+async def test_the_answer_button_fits_beside_login_in_a_standard_terminal(app, rename) -> None:
+    """Show log, Answer prompt, Dismiss and Login share one row of an 80-column terminal."""
+    entry = _start()
+    app.launch._console_entry = entry
+    async with app.run_test(size=(80, 24)) as pilot:
+        entry.add_input("passphrase", lambda: None)
+        await pilot.pause()
+        dialog = app.launch.query_one("#launch-dialog")
+        buttons = [
+            button for button in app.launch.query("#launch-buttons Button") if button.display
+        ]
+        assert len(buttons) == 4
+        for button in buttons:
+            assert dialog.content_region.contains_region(button.region), button.id

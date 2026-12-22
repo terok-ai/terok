@@ -929,7 +929,11 @@ sharing it is not a security boundary between tasks.
 
 **Restart keeps the same container.** If the container is missing, incompatible
 or fails to start, the CLI exits with a reason and a suggested remedy. In the
-TUI, restart (`r`) shows the problem; press `R` to recreate or `Esc` to cancel.
+TUI, restart (`r`) shows the problem; press `Shift+R` (or **Recreate the
+container**) to recreate or `Esc` to cancel. The offer stays with the action, so
+a log reopened from **Console output** still makes it, until taken once. Taken,
+it brings the task up without bouncing it: a task that recovered meanwhile is
+left alone, and the container is replaced only if the problem still exists.
 For unattended CLI/Toad runs, `--recreate-if-needed` explicitly allows that
 fallback. `--yes` alone does not. Inspection errors never authorize removal.
 If another process starts the container after a failed start, fallback refuses
@@ -992,6 +996,10 @@ terok task run myproj --mode headless --prompt "Fix the auth bug" --yes   # answ
 terok task run myproj --mode headless --prompt "Fix the auth bug" --agent codex
 terok task run myproj --mode headless --prompt "Add tests" --agent copilot
 ```
+
+Launch questions are asked on the terminal, or in the TUI for the actions it
+runs in the background. With neither, the launch stops unless `--yes` answers
+them.
 
 The command creates a new task, starts a container, runs the agent with the given
 prompt, and streams the output. When the agent finishes, the task is marked as
@@ -1360,6 +1368,10 @@ Hook commands receive task context via environment variables:
 | `TEROK_WEB_PORT` | Web port (toad only) | `18701` |
 | `TEROK_TASK_DIR` | Host-side task directory | `/home/user/.local/share/terok/sandbox-live/tasks/myproject/v9krt` |
 
+Hooks also inherit the launching process's environment, except how the launch
+answers its questions (`--yes`, or the TUI's connection): a `terok` command run
+from a hook asks its own.
+
 ### Hook tracking and sickbay
 
 Hooks are tracked in task metadata (`hooks_fired` list).  If a task stops
@@ -1413,9 +1425,21 @@ Dismissal does not cancel the workflow; a failed step stops subsequent steps.
 The bottom-right **active** counter opens **Console output**, also available
 through `Ctrl+P`. The counter accepts mouse clicks but is skipped by Tab.
 It counts unfinished console actions, including actions waiting for input,
-not periodic status-refresh workers. The list updates live and marks actions
-as running, needing input, done, or failed. Logs remain available for the current
-TUI session; background execution does not imply persistence across TUI restarts.
+not periodic status-refresh workers. A failed action stays counted as **failed**
+after its notification fades, until its log has been shown or its offer taken.
+The list updates live and marks actions as running, needing input, done, or
+failed. Logs remain available for the current TUI session; background execution
+does not imply persistence across TUI restarts.
+
+The new CLI task dialog follows its container start: its status line says when
+the start waits for an answer (with **Answer prompt**) and when it failed, with
+the exit code; **Show log** then turns red. A launch question, such as whether to
+launch with credential files readable by the task, waits the same way in any
+background action, such as a CLI or Toad start, a restart or **Recreate**:
+**Answer prompt** opens it with **No** focused, and the launch goes on only after
+**Yes**. Each action asks on its own private connection to the TUI, so only the
+operator answers it. If the project's credential mount changes while the
+question is open, **Recreate** stops before removing anything.
 
 Personal SSH passphrase requests produce a notification and a persistent
 **needs input** indicator without taking keyboard focus. Select the waiting

@@ -19,12 +19,13 @@ from unittest.mock import Mock
 
 import pytest
 from textual.app import App
+from textual.screen import Screen
 from textual.widgets import Button, RichLog
 
-from terok.tui.console_log import ConsoleLogEntry
+from terok.tui.console_log import ConsoleLogEntry, Remedy
 from terok.tui.task_actions import TaskActionsMixin
 from terok.tui.worker_actions import RECREATE_REQUIRED_EXIT
-from terok.tui.worker_log_screen import RestartLogScreen, WorkerLogScreen
+from terok.tui.worker_log_screen import WorkerLogScreen
 
 _SENTINEL_PENDING = object()
 
@@ -101,68 +102,134 @@ async def test_finished_failed_entry_shows_close_warning() -> None:
         assert str(button.label) == "Close" and button.variant == "warning"
 
 
-# ── Restart refusal ───────────────────────────────────────────────────
+# ── Remedies ──────────────────────────────────────────────────────────
+
+_REFUSED = 75
+
+
+def _offering(taken: list[int], *, finished: int | None = None) -> ConsoleLogEntry:
+    """Build an entry that offers recreation for the refusal exit code."""
+    entry = ConsoleLogEntry(
+        id=1,
+        title="Restarting task 1",
+        argv=["x"],
+        command="terok x",
+        remedies={_REFUSED: Remedy("recreate the container", "R", lambda: taken.append(1))},
+    )
+    if finished is not None:
+        entry.finish(finished)
+    return entry
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("key", ["escape", "enter", "R"])
-async def test_restart_requires_explicit_recreation(key: str) -> None:
-    """Only R after a specific refusal can authorize a replacement."""
-    entry = _entry()
-    replacements = []
-    screen = RestartLogScreen(entry, lambda: replacements.append(entry.id))
+async def test_remedy_requires_its_shift_key(key: str) -> None:
+    """Only Shift+R after the refusal takes the remedy; Enter and Esc cancel."""
+    taken: list[int] = []
+    entry = _offering(taken)
+    screen = WorkerLogScreen(entry)
     async with App().run_test() as pilot:
         await pilot.app.push_screen(screen)
         await pilot.press("R")
-        assert not replacements
-        entry.finish(RECREATE_REQUIRED_EXIT)
-        assert "Press R" in _rendered(screen)
+        assert not taken
+        entry.finish(_REFUSED)
+        await pilot.pause()
+        assert "Press Shift+R to recreate the container, or Esc to cancel." in _rendered(screen)
         assert str(screen.query_one("#worker-log-close", Button).label) == "Cancel"
+        remedy = screen.query_one("#worker-log-remedy", Button)
+        assert remedy.display
+        assert str(remedy.label) == "Recreate the container (Shift+R)"
         await pilot.press(key)
         await pilot.pause()
         assert pilot.app.screen is not screen
-        assert replacements == ([entry.id] if key == "R" else [])
+        assert taken == ([1] if key == "R" else [])
 
 
 @pytest.mark.asyncio
-async def test_restart_does_not_offer_replacement_for_other_errors() -> None:
-    """Inspection and policy failures must not be bypassed with R."""
-    screen = RestartLogScreen(_entry(finished=1), lambda: pytest.fail("unexpected recreation"))
+async def test_remedy_is_not_offered_for_other_exits() -> None:
+    """Inspection and policy failures must not be bypassed with Shift+R."""
+    screen = WorkerLogScreen(_offering([], finished=1))
     async with App().run_test() as pilot:
         await pilot.app.push_screen(screen)
         await pilot.press("R")
         assert pilot.app.screen is screen
-        assert "Press R" not in _rendered(screen)
+        assert "Shift+R" not in _rendered(screen)
+        assert not screen.query_one("#worker-log-remedy", Button).display
 
 
 @pytest.mark.asyncio
-async def test_restart_remedy_targets_the_original_task() -> None:
-    """A selection refresh while the worker runs must not redirect the remedy."""
+async def test_reopened_log_offers_the_remedy_once() -> None:
+    """A log reopened from Console output still offers the remedy; taking it spends it."""
+    taken: list[int] = []
+    entry = _offering(taken, finished=_REFUSED)
+    async with App().run_test() as pilot:
+        first = WorkerLogScreen(entry)
+        await pilot.app.push_screen(first)
+        await pilot.click("#worker-log-remedy")
+        await pilot.pause()
+        assert taken == [1]
+        assert pilot.app.screen is not first
+
+        second = WorkerLogScreen(entry)
+        await pilot.app.push_screen(second)
+        assert not second.query_one("#worker-log-remedy", Button).display
+        await pilot.press("R")
+        assert taken == [1]
+
+
+@pytest.mark.asyncio
+async def test_restart_remedy_recovers_the_original_task() -> None:
+    """The remedy targets the refused task, not the selection, and replaces only if needed."""
     app = TaskActionsMixin()
     app.current_project_name = "project"
     app.current_task = SimpleNamespace(task_id="first")
-    entry = _entry()
-    app.dispatch_console_action = Mock(return_value=entry)
     app._run_console_action = Mock()
-    app.refresh_tasks = Mock(return_value=None)
-    app.run_worker = Mock()
+    await app._action_restart_task()
+    remedy = app._run_console_action.call_args.kwargs["remedies"][RECREATE_REQUIRED_EXIT]
+    app.current_task = SimpleNamespace(task_id="other")
+    app._run_console_action.reset_mock()
+    remedy.action()
+    app._run_console_action.assert_called_once_with(
+        "terok.tui.worker_actions:task_recover",
+        "project",
+        "first",
+        title="Recreating task first if still needed",
+        refresh="tasks",
+    )
+
+
+# ── Attention ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_failure_counts_as_seen_once_a_view_shows_it() -> None:
+    """A failure while hidden stays unseen; opening its log marks it seen."""
+    entry = _entry()
     async with App().run_test() as pilot:
-        app.push_screen = pilot.app.push_screen
-        await app._action_restart_task()
+        viewer = WorkerLogScreen(entry)
+        await pilot.app.push_screen(viewer)
+        await pilot.press("escape")
+        entry.finish(1)
+        assert entry.unseen_failure
+        await pilot.app.push_screen(WorkerLogScreen(entry))
         await pilot.pause()
-        app.current_task = SimpleNamespace(task_id="other")
-        entry.finish(RECREATE_REQUIRED_EXIT)
-        app.dispatch_console_action.call_args.kwargs["on_complete"](entry)
-        app.refresh_tasks.assert_called_once()
-        app._run_console_action.assert_not_called()
-        await pilot.press("R")
-        app._run_console_action.assert_called_once_with(
-            "terok.tui.worker_actions:task_recreate",
-            "project",
-            "first",
-            title="Recreating task first",
-            refresh="tasks",
-        )
+        assert entry.seen
+        assert not entry.unseen_failure
+
+
+@pytest.mark.asyncio
+async def test_a_covered_log_shows_its_failure_once_uncovered() -> None:
+    """A failure reached under another screen stays unseen until the log is on top again."""
+    entry = _entry()
+    async with App().run_test() as pilot:
+        await pilot.app.push_screen(WorkerLogScreen(entry))
+        await pilot.app.push_screen(Screen())
+        entry.finish(1)
+        await pilot.pause()
+        assert entry.unseen_failure
+        await pilot.app.pop_screen()
+        await pilot.pause()
+        assert not entry.unseen_failure
 
 
 # ── Running entries ───────────────────────────────────────────────────

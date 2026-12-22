@@ -33,7 +33,7 @@ from ..core.config import (
     make_sandbox_config,
     sandbox_live_mounts_dir,
 )
-from ..core.projects import ProjectConfig
+from ..core.projects import ProjectConfig, load_project
 from ..util.confirm import confirm_or_exit
 from ..util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME, WORKSPACE_SEED_PENDING
 
@@ -559,9 +559,17 @@ def confirm_leaked_credentials(project: ProjectConfig) -> None:
     """Preflight for a launch that first destroys something: ask about leaked credentials now.
 
     The launch asks again on its own path; an approval given here is
-    remembered for the process, so the question is put once.
+    remembered for the process, so the question is put once.  The launch
+    also re-reads the project: a mount switched while the question was
+    open stops here, before anything is destroyed.
     """
-    _confirm_leaked_credentials(project_mounts_dir(project))
+    mounts_dir = project_mounts_dir(project)
+    _confirm_leaked_credentials(mounts_dir)
+    if project_mounts_dir(load_project(project.name)) != mounts_dir:
+        raise SystemExit(
+            f"Project {project.name} changed its credential mount while the launch "
+            "question was open; nothing was replaced. Retry."
+        )
 
 
 def _confirm_leaked_credentials(mounts_dir: Path) -> None:
