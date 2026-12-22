@@ -324,12 +324,14 @@ async def test_a_question_closes_with_its_action(tmp_path: Path) -> None:
         entry = app.dispatch_console_command(
             [sys.executable, "-c", stops, str(release)], title="launch"
         )
-        await _until(pilot, lambda: entry.pending_inputs == 1)
-        entry.request_input()
-        await pilot.pause()
-        assert isinstance(app.screen, QuestionModal)
-        release.touch()
-        await asyncio.wait_for(entry.wait(), timeout=10.0)
+        try:
+            await _until(pilot, lambda: entry.pending_inputs == 1)
+            entry.request_input()
+            await pilot.pause()
+            assert isinstance(app.screen, QuestionModal)
+        finally:
+            release.touch()  # never leave the child polling
+            await asyncio.wait_for(entry.wait(), timeout=10.0)
         await _until(pilot, lambda: app.screen is background)
     assert entry.ok
     assert entry.pending_inputs == 0
