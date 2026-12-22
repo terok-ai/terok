@@ -56,7 +56,6 @@ from terok.lib.integrations.executor import (
     AGENTS_LABEL,
     ACPEndpointStatus,
     get_agent,
-    resolve_instructions,
 )
 from terok.lib.integrations.sandbox import (
     AppliedOp,
@@ -83,7 +82,7 @@ from ..core.projects import (
     list_projects as _list_projects,
     load_project,
 )
-from ..orchestration.agent_config import resolve_agent_config
+from ..orchestration.agent_config import resolve_agent_config, resolve_project_instructions
 from ..orchestration.image import build_images, generate_dockerfiles, image_exists
 from ..orchestration.task_runners import HeadlessRunRequest, task_run_headless
 from ..orchestration.tasks import (
@@ -687,13 +686,7 @@ class AgentManager:
 
     def resolve_instructions(self, provider_name: str) -> str:
         """Return resolved instructions text for the given provider."""
-        effective = self.resolve_config()
-        return resolve_instructions(
-            effective,
-            provider_name,
-            project_root=self._config.root,
-            family=self._config.known_family,
-        )
+        return resolve_project_instructions(self._config, provider_name, self.resolve_config())
 
     def get_agent(self, name: str | None = None) -> Agent:
         """Resolve the active headless provider for this project."""

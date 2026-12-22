@@ -42,6 +42,7 @@ from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
+    Checkbox,
     Input,
     Label,
     RadioButton,
@@ -206,11 +207,14 @@ class WizardFormScreen(ModalScreen["dict[str, str] | None"]):
 
     def _field(self, q: Question) -> ComposeResult:
         """Render the label, help, input widget, and error slot for *q*."""
-        label = f"{q.prompt}" + ("" if q.required else "  (optional)")
-        yield Label(label, classes="wizard-field")
+        preset = self._initial.get(q.key, "")
+        if q.kind == "toggle":
+            yield Checkbox(q.prompt, value=(preset or q.default) == "yes", id=self._widget_id(q))
+        else:
+            label = f"{q.prompt}" + ("" if q.required else "  (optional)")
+            yield Label(label, classes="wizard-field")
         if q.help:
             yield Label(q.help, classes="wizard-help")
-        preset = self._initial.get(q.key, "")
         match q.kind:
             case "choice" if q.dropdown:
                 yield from self._select_widget(q, selected_slug=preset)
@@ -438,6 +442,8 @@ class WizardFormScreen(ModalScreen["dict[str, str] | None"]):
         """Pull the current raw string out of the widget for *q*."""
         widget_id = f"#{self._widget_id(q)}"
         match q.kind:
+            case "toggle":
+                return "yes" if self.query_one(widget_id, Checkbox).value else "no"
             case "choice" if q.dropdown:
                 value = self.query_one(widget_id, Select).value
                 return "" if value is Select.BLANK else str(value)

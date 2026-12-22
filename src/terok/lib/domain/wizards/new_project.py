@@ -249,7 +249,7 @@ def prompt_gpu_passthrough(base_slug: str) -> str:
 
 # ── Question declarations ─────────────────────────────────────────────
 
-QuestionKind = Literal["choice", "text", "editor", "multichoice"]
+QuestionKind = Literal["choice", "text", "editor", "multichoice", "toggle"]
 
 
 @dataclass(frozen=True)
@@ -271,7 +271,7 @@ class Question:
     """Short one-line question, used as both CLI prompt and TUI label."""
 
     help: str = ""
-    """Longer explanation, rendered next to the input in the TUI; unused in CLI."""
+    """Explanation shown alongside TUI inputs and before CLI toggles."""
 
     choices: tuple[Choice, ...] = ()
     """Static option list for ``kind in {"choice", "multichoice"}``."""
@@ -305,7 +305,7 @@ class Question:
     """
 
     default: str = ""
-    """Preselected slug for ``choice`` questions (the happy-path value)."""
+    """Preselected choice slug or toggle answer (``"yes"`` or ``"no"``)."""
 
     default_visible: bool = False
     """When True, CLI prompt shows ``"(optional)"`` to telegraph "Enter is fine"."""
@@ -513,6 +513,13 @@ QUESTIONS: tuple[Question, ...] = (
         ),
         required=True,
     ),
+    Question(
+        key="shared_dir",
+        kind="toggle",
+        prompt="Share a writable folder across this project's tasks",
+        help="The host and other tasks can read and modify files here. Keep secrets out.",
+        default="yes",
+    ),
 )
 
 
@@ -549,7 +556,8 @@ def validate_answer(question: Question, raw: str) -> tuple[str, str | None]:
        from empty for the required/optional check.
     2. Apply ``question.transform`` if set (e.g. ``str.lower``).
     3. Enforce the required flag against the final value.
-    4. For ``kind="choice"``, the value must be one of the declared
+    4. Normalise toggles to ``yes`` or ``no``, using the default on Enter.
+       For ``kind="choice"``, the value must be one of the declared
        slugs — defensive against presenter bugs that might submit a
        label, index, or free-form typo.
     5. Run ``question.validate`` for field-specific rules.
@@ -559,6 +567,14 @@ def validate_answer(question: Question, raw: str) -> tuple[str, str | None]:
         value = question.transform(value)
     if question.required and not value:
         return value, f"{question.prompt} is required."
+    if question.kind == "toggle":
+        match value.lower() or question.default:
+            case "y" | "yes":
+                value = "yes"
+            case "n" | "no":
+                value = "no"
+            case _:
+                return value, "Please answer 'y' or 'n'."
     if question.kind == "choice" and value:
         choices = question.resolve_choices()
         match = next((c for c in choices if c.slug == value), None)
@@ -679,6 +695,9 @@ def _ask_cli(question: Question) -> str | None:
     that as a cancel signal, matching the pre-refactor behaviour.
     """
     match question.kind:
+        case "toggle":
+            hint = "Y/n" if question.default == "yes" else "y/N"
+            return input(f"\n{question.help}\n{question.prompt}? [{hint}]: ")
         case "choice":
             return _prompt_choice(question.prompt + ":", list(question.resolve_choices()))
         case "multichoice":
@@ -824,6 +843,7 @@ def render_project_yaml(values: dict) -> str:
         # ``"none"`` renders a commented hint instead of a ``shield:``
         # block — an unset ``shield.sets`` grants no curated set.
         "SHIELD_SETS": values["egress_sets"],
+        "SHARED_DIR": values["shared_dir"],
     }
     with resources.as_file(_TEMPLATE_DIR / _TEMPLATE_NAME) as template_path:
         # ``StrictUndefined`` upgrades silent ``{{TYPO}}`` to a hard

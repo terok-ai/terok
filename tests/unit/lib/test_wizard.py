@@ -58,6 +58,7 @@ def wizard_values(
     user_snippet: str = "",
     credentials_scope: str = "shared",
     egress_sets: str = "recommended",
+    shared_dir: str = "yes",
     gpus: str = "",
 ) -> dict[str, object]:
     """Build a wizard value dict with sensible defaults."""
@@ -70,6 +71,7 @@ def wizard_values(
         "user_snippet": user_snippet,
         "credentials_scope": credentials_scope,
         "egress_sets": egress_sets,
+        "shared_dir": shared_dir,
         "gpus": gpus,
     }
     if agents is not None:
@@ -105,20 +107,20 @@ def test_validate_project_name(project_name: str, valid: bool) -> None:
     [
         pytest.param(
             # sec, base, pid, upstream, branch, snippet-y/N, creds-scope, egress-sets,
-            # override-agents-y/N
-            ["1", "3", "myproj", "https://example.com/r.git", "main", "n", "1", "1", "n"],
+            # shared-dir-Y/n, override-agents-y/N
+            ["1", "3", "myproj", "https://example.com/r.git", "main", "n", "1", "1", "", "n"],
             wizard_values(project_name="myproj", upstream_url="https://example.com/r.git"),
             id="collect-all-values-no-override",
         ),
         pytest.param(
-            ["1", "3", "proj", "https://example.com/r.git", "main", "n", "1", "2", "n"],
+            ["1", "3", "proj", "https://example.com/r.git", "main", "n", "1", "2", "y", "n"],
             wizard_values(
                 project_name="proj", upstream_url="https://example.com/r.git", egress_sets="none"
             ),
             id="no-curated-egress-sets",
         ),
         pytest.param(
-            ["2", "3", "gkproj", "git@host:r.git", "", "n", "1", "1", "n"],
+            ["2", "3", "gkproj", "git@host:r.git", "", "n", "1", "1", "", "n"],
             wizard_values(
                 security_class="gatekeeping",
                 project_name="gkproj",
@@ -128,7 +130,7 @@ def test_validate_project_name(project_name: str, valid: bool) -> None:
             id="gatekeeping-selection",
         ),
         pytest.param(
-            ["1", "5", "proj", "https://example.com/r.git", "", "n", "1", "1", "n"],
+            ["1", "5", "proj", "https://example.com/r.git", "", "n", "1", "1", "", "n"],
             wizard_values(
                 base="nvidia",
                 project_name="proj",
@@ -138,7 +140,7 @@ def test_validate_project_name(project_name: str, valid: bool) -> None:
             id="empty-default-branch",
         ),
         pytest.param(
-            # ... snippet=n, creds-scope=project, egress-sets=recommended, override-agents=y,
+            # ... snippet=n, creds-scope=project, egress-sets=recommended, shared-dir=n, override-agents=y,
             # then a comma-list selection
             [
                 "1",
@@ -149,6 +151,7 @@ def test_validate_project_name(project_name: str, valid: bool) -> None:
                 "n",
                 "2",
                 "1",
+                "n",
                 "y",
                 "claude,vibe",
             ],
@@ -159,17 +162,30 @@ def test_validate_project_name(project_name: str, valid: bool) -> None:
                 default_branch="dev",
                 agents="claude,vibe",
                 credentials_scope="project",
+                shared_dir="no",
             ),
             id="opt-in-agents-override",
         ),
         pytest.param(
-            ["1", "3", "!!!", "good-id", "https://example.com/r.git", "main", "n", "1", "1", "n"],
+            [
+                "1",
+                "3",
+                "!!!",
+                "good-id",
+                "https://example.com/r.git",
+                "main",
+                "n",
+                "1",
+                "1",
+                "",
+                "n",
+            ],
             wizard_values(project_name="good-id", upstream_url="https://example.com/r.git"),
             id="retry-invalid-project-name",
         ),
         pytest.param(
-            ["1", "3", "proj", "", "main", "n", "1", "1", "n"],
-            wizard_values(project_name="proj", upstream_url=""),
+            ["1", "3", "proj", "", "main", "n", "1", "1", "typo", "NO", "n"],
+            wizard_values(project_name="proj", upstream_url="", shared_dir="no"),
             id="empty-upstream-url-accepted",
         ),
     ],
@@ -179,8 +195,11 @@ def test_collect_wizard_inputs_success(
     expected: dict[str, object],
 ) -> None:
     """Wizard input collection retries invalid inputs and returns normalized values."""
-    with patch("builtins.input", side_effect=inputs):
+    with patch("builtins.input", side_effect=inputs) as ask:
         assert collect_wizard_inputs() == expected
+    assert any(
+        "writable folder" in call.args[0] and "[Y/n]" in call.args[0] for call in ask.call_args_list
+    )
 
 
 @pytest.mark.parametrize(
@@ -217,6 +236,7 @@ def test_collect_wizard_inputs_lowercases_project_name() -> None:
                 "",
                 "1",
                 "1",
+                "",
                 "n",
             ],
         ),
@@ -766,6 +786,18 @@ class TestQuestionsRegistry:
         assert AGENTS_QUESTION.kind == "multichoice"
         assert AGENTS_QUESTION.choices_loader is not None
         assert AGENTS_QUESTION.resolve_choices()  # loader returns the live roster
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_shared_dir_yaml(answer: str) -> None:
+    """Only opt-in renders a top-level boolean, not a string path."""
+    import yaml
+
+    parsed = yaml.safe_load(render_project_yaml(wizard_values(shared_dir=answer)))
+    if answer == "yes":
+        assert parsed["shared_dir"] is True
+    else:
+        assert "shared_dir" not in parsed
 
 
 class TestEgressSetsQuestion:

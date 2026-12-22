@@ -236,6 +236,11 @@ class ProjectConfig(BaseModel):
     # serialise these derived values back into project.yml — round-tripping
     # them would fail validation under ``extra="forbid"``.
     @property
+    def task_shared_dir(self) -> Path | None:
+        """Host directory shared by tasks, suppressed for sealed projects."""
+        return None if self.is_sealed else self.shared_dir
+
+    @property
     def credential_set(self) -> str:
         """Vault DB namespace for this project's stored credentials.
 

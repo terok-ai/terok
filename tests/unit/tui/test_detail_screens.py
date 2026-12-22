@@ -17,7 +17,7 @@ import pytest
 import textual.theme  # noqa: F401 - prime the real module; see comment below
 from rich.text import Text
 
-from tests.test_utils import write_project
+from tests.test_utils import project_env, write_project
 from tests.testfs import MOCK_BASE, MOCK_CONFIG_ROOT
 from tests.testnet import TEST_EGRESS_URL, TEST_UPSTREAM_URL
 from tests.unit.tui.tui_test_helpers import (
@@ -1315,7 +1315,7 @@ class TestSSHKeyRegistration:
 
 
 class TestShowResolvedInstructions:
-    """The instructions preview resolves with the project's package family."""
+    """The instructions preview shows the same defaults as a task."""
 
     def test_preview_threads_family_and_opens_viewer(self) -> None:
         from terok.tui.project_actions import ProjectActionsMixin
@@ -1323,20 +1323,12 @@ class TestShowResolvedInstructions:
         instance = mock.Mock(spec=ProjectActionsMixin)
         instance.current_project_name = "proj"
         instance.push_screen = mock.AsyncMock()
-        project = SimpleNamespace(
-            agent_config={}, root=None, default_agent=None, known_family="rpm"
-        )
-        with (
-            mock.patch("terok.tui.project_actions.load_project", return_value=project),
-            mock.patch("terok.lib.api.resolve_agent_config", return_value={}),
-            mock.patch(
-                "terok.lib.api.agents.get_agent", return_value=SimpleNamespace(name="claude")
-            ),
-            mock.patch("terok.lib.api.agents.resolve_instructions", return_value="TEXT") as ri,
-        ):
+        with project_env("image:\n  family: rpm\nshared_dir: true\n", project_name="proj"):
             run(ProjectActionsMixin._action_show_resolved_instructions(instance))
-        assert ri.call_args == mock.call({}, "claude", project_root=None, family="rpm")
         instance.push_screen.assert_awaited_once()
+        preview = instance.push_screen.call_args.args[0]
+        assert "sudo dnf install" in preview._text
+        assert "$TEROK_SHARED_DIR/$TASK_ID/" in preview._text
 
 
 class TestActionAuth:

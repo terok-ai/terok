@@ -340,7 +340,7 @@ def test_materialize_uses_one_fresh_roster_snapshot(tmp_path: Path) -> None:
         credential_set="default",
         credentials_scope="project",
         project_mounts_dir=tmp_path / "mounts",
-        shared_dir=tmp_path / "shared",
+        task_shared_dir=tmp_path / "shared",
         timezone=None,
     )
     roster = object()
@@ -393,7 +393,7 @@ def test_materialize_with_the_vault_on_warns_about_an_unrouted_claude_login(tmp_
         credential_set="default",
         credentials_scope="shared",
         project_mounts_dir=tmp_path / "mounts",
-        shared_dir=tmp_path / "shared",
+        task_shared_dir=tmp_path / "shared",
         timezone=None,
     )
     roster = object()

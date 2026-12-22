@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import pytest
 from textual.app import App
-from textual.widgets import Button, Input, Label, RadioButton, RadioSet, Static, TextArea
+from textual.widgets import Button, Checkbox, Input, Label, RadioButton, RadioSet, Static, TextArea
 
 from terok.lib.domain.wizards.new_project import QUESTIONS, Question
 from terok.tui.wizard_screens import ProjectReviewScreen, WizardFormScreen
@@ -107,6 +107,7 @@ async def test_wizard_form_submit_returns_collected_dict() -> None:
     assert app.result["base"] == _question("base").default
     # The wizard offers the recommended egress sets: their radio comes first.
     assert app.result["egress_sets"] == "recommended"
+    assert app.result["shared_dir"] == "yes"
     # Optional fields default to empty strings.
     assert app.result["upstream_url"] == ""
     assert app.result["default_branch"] == ""
@@ -115,6 +116,23 @@ async def test_wizard_form_submit_returns_collected_dict() -> None:
     # ``agents`` is absent — the project inherits the global default
     # written via ``terok agents set``.
     assert "agents" not in app.result
+
+
+@pytest.mark.asyncio
+async def test_shared_dir_defaults_on_and_stays_off_after_back() -> None:
+    """Review → Back must not silently re-enable a declined project share."""
+    app = _WizardHost(WizardFormScreen(initial={"project_name": "demo-proj"}))
+    async with app.run_test() as pilot:
+        share = app.screen.query_one("#wizard-field-shared_dir", Checkbox)
+        assert share.value
+        share.toggle()
+        await pilot.click("#wizard-form-create")
+        await pilot.pause()
+    assert isinstance(app.result, dict)
+    assert app.result["shared_dir"] == "no"
+    restored = _WizardHost(WizardFormScreen(initial=app.result))
+    async with restored.run_test():
+        assert not restored.screen.query_one("#wizard-field-shared_dir", Checkbox).value
 
 
 @pytest.mark.asyncio
@@ -534,6 +552,7 @@ def test_touched_wizard_yaml_survives_roundtrip() -> None:
         "agents": "all",
         "user_snippet": "",
         "egress_sets": "recommended",
+        "shared_dir": "yes",
     }
     rendered = render_project_yaml(values)
     with (

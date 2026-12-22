@@ -15,8 +15,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from tests.test_utils import project_env
 
-from terok.lib.domain.project import Project
+from terok.lib.domain.project import Project, get_project
 
 _PROJ = "demoproj"
 
@@ -143,20 +144,24 @@ def test_name_delegations(call, symbol, expected) -> None:  # type: ignore[no-un
 
 
 class TestAgentManagerInstructions:
-    """``resolve_instructions`` threads the config's package family."""
+    """The defaults describe the project's actual task environment."""
 
-    def test_family_forwarded_to_instruction_rendering(self) -> None:
-        from terok.lib.domain.project import AgentManager
-
-        config = SimpleNamespace(name=_PROJ, agent_config={}, root=None, known_family="rpm")
-        with (
-            mock.patch("terok.lib.domain.project.resolve_agent_config", return_value={}),
-            mock.patch(
-                "terok.lib.domain.project.resolve_instructions", return_value="TEXT"
-            ) as resolve,
-        ):
-            assert AgentManager(config).resolve_instructions("claude") == "TEXT"  # type: ignore[arg-type]
-        assert resolve.call_args == mock.call({}, "claude", project_root=None, family="rpm")
+    @pytest.mark.parametrize(
+        ("isolation", "share", "mounted"),
+        [
+            ("shared", "shared_dir: true", True),
+            ("shared", "shared_dir: false", False),
+            ("shared", "", False),
+            ("sealed", "shared_dir: true", False),
+        ],
+    )
+    def test_family_and_share_guidance(self, isolation: str, share: str, mounted: bool) -> None:
+        yaml = f"project:\n  isolation: {isolation}\nimage:\n  family: rpm\n{share}\n"
+        with project_env(yaml, project_name=_PROJ):
+            project = get_project(_PROJ)
+            text = project.agents.resolve_instructions("claude")
+        assert "sudo dnf install" in text
+        assert ("TEROK_SHARED_DIR" in text) is mounted
 
 
 class TestInfrastructureManagers:
