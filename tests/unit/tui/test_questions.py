@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 import pytest
 from textual.app import App
 from textual.pilot import Pilot
+from textual.screen import ModalScreen
 
 from terok.lib.util.confirm import encode_question, parse_answer
 from terok.tui.console_log import ConsoleLogEntry, ConsoleLogRegistry, LogStatus
@@ -37,6 +38,7 @@ async def asking() -> AsyncIterator[_Asking]:
     app = _Host()
     entry = app.console_logs.create("Starting CLI container", [], "start")
     action, tui = socket.socketpair()
+    action.setblocking(False)  # the loop's sock_recv must never block the app
     async with app.run_test() as pilot:
         served = asyncio.create_task(answer_questions(app.pending_prompts, entry, tui))
         try:
@@ -102,3 +104,22 @@ def test_only_yes_answers_yes() -> None:
     assert QuestionModal("Q?").answer("question-yes") is True
     assert QuestionModal("Q?").answer("question-no") is None
     assert QuestionModal("Q?").answer(None) is None
+
+
+async def test_a_late_resume_never_closes_another_screen() -> None:
+    """An expired dialog closes itself only once it is on top again."""
+    app = _Host()
+    async with app.run_test() as pilot:
+        background = app.screen
+        dialog = QuestionModal("Launch anyway?")
+        app.push_screen(dialog)
+        overlay = ModalScreen()
+        app.push_screen(overlay)
+        await pilot.pause()
+        dialog.expire()
+        dialog.on_screen_resume()  # a resume queued before the overlay arrived
+        await pilot.pause()
+        assert app.screen is overlay
+        overlay.dismiss()
+        await pilot.pause()
+        assert app.screen is background

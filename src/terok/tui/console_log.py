@@ -101,6 +101,33 @@ class Remedy:
         return f"Shift+{self.key}"
 
 
+async def _spawn_with_questions(
+    argv: list[str], env: dict[str, str]
+) -> tuple[asyncio.subprocess.Process, socket.socket]:
+    """Start *argv* holding one end of its question connection; return the other end.
+
+    ``start_new_session=True`` + ``stdin=DEVNULL`` detach the child from the
+    controlling terminal so nothing below it can reach ``/dev/tty`` and draw
+    over the Textual frame.
+    """
+    asker, answerer = socket.socketpair()
+    try:
+        with asker:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                stdin=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+                pass_fds=(asker.fileno(),),
+                env=child_process_env({**env, QUESTION_FD_ENV: str(asker.fileno())}),
+            )
+    except BaseException:
+        answerer.close()
+        raise
+    return proc, answerer
+
+
 def worker_argv(ref: str, args: Sequence[object]) -> list[str]:
     """Build the child-process argv for a referenced callable.
 
@@ -452,10 +479,10 @@ class ConsoleLogMixin(_MixinBase):
     ) -> None:
         """Spawn the child for *entry*, stream its output in, finish + notify on exit.
 
-        ``start_new_session=True`` + ``stdin=DEVNULL`` detach the child
-        from the controlling terminal so nothing below it can reach
-        ``/dev/tty`` and draw over the Textual frame.  *env* layers
-        extra variables onto [`child_process_env`][terok.lib.util.subprocess_env.child_process_env].
+        *env* layers extra variables onto
+        [`child_process_env`][terok.lib.util.subprocess_env.child_process_env].
+        A child that cannot start, for want of a process or of its question
+        connection, finishes the entry with exit code 127.
 
         The child inherits one end of a private connection for its
         questions ([`answer_questions`][terok.tui.questions.answer_questions]);
@@ -473,24 +500,12 @@ class ConsoleLogMixin(_MixinBase):
             **(env or {}),
             ACTION_ID_ENV: str(entry.id),
         }
-        asker, answerer = socket.socketpair()
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *entry.argv,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                stdin=asyncio.subprocess.DEVNULL,
-                start_new_session=True,
-                pass_fds=(asker.fileno(),),
-                env=child_process_env({**env, QUESTION_FD_ENV: str(asker.fileno())}),
-            )
+            proc, answerer = await _spawn_with_questions(entry.argv, env)
         except OSError as exc:
-            answerer.close()
             entry.append(f"[failed to launch] {exc}")
             self._finalise_console_entry(entry, 127, on_complete)
             return
-        finally:
-            asker.close()
 
         questions = asyncio.create_task(answer_questions(self.pending_prompts, entry, answerer))
         try:

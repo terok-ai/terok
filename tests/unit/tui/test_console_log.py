@@ -24,7 +24,7 @@ from textual.pilot import Pilot
 
 from terok.lib.util.confirm import ASSUME_YES_ENV
 from terok.lib.util.subprocess_env import child_process_env
-from terok.tui import _worker_entry
+from terok.tui import _worker_entry, console_log
 from terok.tui.console_log import (
     ConsoleLogEntry,
     ConsoleLogMixin,
@@ -307,27 +307,51 @@ async def test_a_background_action_asks_its_operator(
     assert ("launched" in entry.lines) is (exit_code == 0)
 
 
-async def test_a_question_closes_with_its_action() -> None:
+async def test_a_question_closes_with_its_action(tmp_path: Path) -> None:
     """An action that stops waiting takes its question and its open dialog with it."""
     app = _DispatchHost()
+    release = tmp_path / "release"
     stops = (
-        "import os, socket, time\n"
+        "import os, socket, sys, time\n"
         "from terok.lib.util.confirm import QUESTION_FD_ENV, encode_question\n"
         "tui = socket.fromfd(int(os.environ[QUESTION_FD_ENV]), socket.AF_UNIX, socket.SOCK_STREAM)\n"
         "tui.sendall(encode_question('Launch anyway?'))\n"
-        "time.sleep(0.5)"
+        "while not os.path.exists(sys.argv[1]):\n"
+        "    time.sleep(0.01)"
     )
     async with app.run_test() as pilot:
         background = app.screen
-        entry = app.dispatch_console_command([sys.executable, "-c", stops], title="launch")
+        entry = app.dispatch_console_command(
+            [sys.executable, "-c", stops, str(release)], title="launch"
+        )
         await _until(pilot, lambda: entry.pending_inputs == 1)
         entry.request_input()
         await pilot.pause()
         assert isinstance(app.screen, QuestionModal)
+        release.touch()
         await asyncio.wait_for(entry.wait(), timeout=10.0)
         await _until(pilot, lambda: app.screen is background)
     assert entry.ok
     assert entry.pending_inputs == 0
+
+
+async def test_no_question_connection_fails_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without its question connection the child never starts, and the entry says so."""
+    app = _DispatchHost()
+
+    def exhausted() -> None:
+        raise OSError("Too many open files")
+
+    monkeypatch.setattr(console_log.socket, "socketpair", exhausted)
+    completed: list[ConsoleLogEntry] = []
+    async with app.run_test():
+        entry = app.dispatch_console_command(
+            [sys.executable, "-c", "print('ran')"], title="start", on_complete=completed.append
+        )
+        await asyncio.wait_for(entry.wait(), timeout=10.0)
+    assert entry.exit_code == 127
+    assert "[failed to launch] Too many open files" in entry.lines
+    assert completed == [entry]
 
 
 @pytest.mark.asyncio

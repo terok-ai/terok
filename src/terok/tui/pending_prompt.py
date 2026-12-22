@@ -135,8 +135,8 @@ class PendingPromptModal[T](ModalScreen[T | None | PromptDisposition]):
             self.dismiss(None)
 
     def on_screen_resume(self) -> None:
-        """Discard an expired prompt when an overlaid screen closes."""
-        if self._expired:
+        """Discard an expired prompt when an overlaid screen closes, once it is on top."""
+        if self._expired and self.app.screen is self:
             self.dismiss(None)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
