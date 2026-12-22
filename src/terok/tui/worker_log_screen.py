@@ -20,7 +20,11 @@ lines, tails new ones live, and offers a dismissal button —
 * **Done** / **Close** once it has finished.
 
 An **Answer prompt** button appears while the action needs input. Opening
-the log never opens a pending prompt automatically.
+the log never opens a pending prompt automatically.  A
+[`Remedy`][terok.tui.console_log.Remedy] the action offers for its exit
+code appears as a button too, taken with its Shift key; Enter and Escape
+stay on the non-destructive Close.  Both come from the entry, so the log
+offers them however it was opened.
 
 Escape mirrors the button.  Because dismissing never kills the action,
 Escape is safe at any time — unlike the old owns-the-process screen,
@@ -33,7 +37,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from rich.text import Text
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -41,7 +45,6 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Label, RichLog
 
 from .widgets.ansi_log import AnsiLog
-from .worker_actions import RECREATE_REQUIRED_EXIT
 
 if TYPE_CHECKING:
     from .console_log import ConsoleLogEntry
@@ -127,6 +130,7 @@ class WorkerLogScreen(ModalScreen[None]):
             yield AnsiLog(id="worker-log-output", markup=False, wrap=True)
             with Horizontal(id="worker-log-buttons"):
                 yield Button("Answer prompt", id="worker-log-input", variant="primary")
+                yield Button("", id="worker-log-remedy", variant="warning")
                 yield Button("Hide", id="worker-log-close", variant="default")
 
     def on_mount(self) -> None:
@@ -142,8 +146,8 @@ class WorkerLogScreen(ModalScreen[None]):
         # viewer is read-only otherwise, so there's no other useful
         # focus target.
         self.query_one("#worker-log-close", Button).focus()
-        self._update_input_button()
-        self._unsubscribe_state = self._entry.subscribe_state(self._update_input_button)
+        self._update_offers()
+        self._unsubscribe_state = self._entry.subscribe_state(self._update_offers)
 
     def on_unmount(self) -> None:
         """Drop the live subscription so a hidden entry has no dangling viewer."""
@@ -154,14 +158,36 @@ class WorkerLogScreen(ModalScreen[None]):
             self._unsubscribe_state()
             self._unsubscribe_state = None
 
-    def _update_input_button(self) -> None:
-        """Expose pending questions without taking focus from the operator."""
+    def _update_offers(self) -> None:
+        """Expose pending questions and the offered remedy without taking focus."""
         self.query_one("#worker-log-input", Button).display = bool(self._entry.pending_inputs)
+        remedy = self._entry.remedy
+        button = self.query_one("#worker-log-remedy", Button)
+        button.display = remedy is not None
+        if remedy is not None:
+            button.label = f"{remedy.label.capitalize()} ({remedy.key_display})"
 
     @on(Button.Pressed, "#worker-log-input")
     def _on_input(self) -> None:
         """Open the oldest unanswered question for this action."""
         self._entry.request_input()
+
+    @on(Button.Pressed, "#worker-log-remedy")
+    def _on_remedy(self) -> None:
+        """Take the offered remedy from its button."""
+        self._take_remedy()
+
+    def on_key(self, event: events.Key) -> None:
+        """Take the offered remedy from its Shift key."""
+        remedy = self._entry.remedy
+        if remedy is not None and event.key == remedy.key:
+            event.stop()
+            self._take_remedy()
+
+    def _take_remedy(self) -> None:
+        """Leave the log, then run the remedy — it usually opens a log of its own."""
+        self.dismiss()
+        self._entry.take_remedy()
 
     def _append_line(self, line: str) -> None:
         """Write one live-tailed *line* into the log pane.
@@ -179,14 +205,24 @@ class WorkerLogScreen(ModalScreen[None]):
         self._render_finished()
 
     def _render_finished(self) -> None:
-        """Relabel the button to the entry's terminal state."""
+        """Relabel the button to the entry's terminal state and spell out any remedy."""
         button = self.query_one("#worker-log-close", Button)
         if self._entry.ok:
             button.label = "Done"
             button.variant = "success"
+        elif (remedy := self._entry.remedy) is not None:
+            button.label = "Cancel"
+            button.variant = "default"
+            self._append_line(f"Press {remedy.key_display} to {remedy.label}, or Esc to cancel.")
         else:
             button.label = "Close"
             button.variant = "warning"
+        if self.is_active:
+            self._entry.mark_seen()
+
+    def on_screen_resume(self) -> None:
+        """An outcome reached while another screen covered this one counts once shown."""
+        self._entry.mark_seen()
 
     @on(Button.Pressed, "#worker-log-close")
     def _on_close(self) -> None:
@@ -196,27 +232,3 @@ class WorkerLogScreen(ModalScreen[None]):
         a running action: it keeps going in the background.
         """
         self.dismiss()
-
-
-class RestartLogScreen(WorkerLogScreen):
-    """Offer explicit replacement only when the restart worker recommends it."""
-
-    BINDINGS = [Binding("R", "recreate", "Recreate")]
-
-    def __init__(self, entry: ConsoleLogEntry, recreate: Callable[[], None]) -> None:
-        """Bind the remedy to the original task, not the current selection."""
-        super().__init__(entry)
-        self._recreate = recreate
-
-    def _render_finished(self) -> None:
-        """Keep Enter and Escape non-destructive even when restart is impossible."""
-        super()._render_finished()
-        if self._entry.exit_code == RECREATE_REQUIRED_EXIT:
-            self.query_one("#worker-log-close", Button).label = "Cancel"
-            self._append_line("Press R to recreate the container or Esc to cancel.")
-
-    def action_recreate(self) -> None:
-        """Replace only after the operator explicitly chooses R."""
-        if self._entry.exit_code == RECREATE_REQUIRED_EXIT:
-            self.dismiss()
-            self._recreate()

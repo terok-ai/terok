@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from terok.lib.integrations.executor import CLAUDE_OAUTH_UNROUTED_ENV, CLAUDE_OAUTH_UNROUTED_ON
+from tests.testfs import MOCK_BASE
 from tests.testnet import VAULT_LOOPBACK_URL
 
 
@@ -27,7 +28,7 @@ def _fresh_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test starts with no remembered answer about leaked credentials."""
     from terok.lib.orchestration import environment
 
-    monkeypatch.setattr(environment, "_approved_mounts", set())
+    monkeypatch.setattr(environment, "_approved_leaks", {})
 
 
 def _roster() -> SimpleNamespace:
@@ -531,19 +532,25 @@ class TestLeakedCredentialsScan:
         assert "--yes" in str(stop.value)
         assert "ERROR" in capsys.readouterr().err
 
-    def test_an_approval_is_remembered_for_the_process(
-        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("found_since", [False, True])
+    def test_an_approval_covers_the_files_it_showed(
+        self, capsys: pytest.CaptureFixture[str], found_since: bool
     ) -> None:
-        """A preflight answer carries into the launch's own check: one report, one question."""
+        """A preflight answer carries into the launch's check, which still rescans.
+
+        The same files: one report, one question.  A file found since the
+        answer: reported and asked about again.
+        """
         from terok.lib.orchestration import environment
 
-        monkeypatch.setattr(environment, "_approved_mounts", set())
-        mounts = Path("/tmp/terok-testing/mounts-approved")
+        mounts = MOCK_BASE / "mounts-approved"
+        shown = [("claude", MOCK_BASE / "m" / ".credentials.json")]
+        since = [*shown, ("codex", MOCK_BASE / "m" / "auth.json")] if found_since else shown
         with (
             patch(
                 "terok.lib.integrations.executor.scan_leaked_credentials",
-                return_value=[("claude", Path("/tmp/terok-testing/m/.credentials.json"))],
-            ) as scan,
+                side_effect=[shown, since],
+            ),
             patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
             patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
             patch("terok.lib.orchestration.environment.confirm_or_exit") as ask,
@@ -551,9 +558,9 @@ class TestLeakedCredentialsScan:
             environment._confirm_leaked_credentials(mounts)
             environment._confirm_leaked_credentials(mounts)
 
-        ask.assert_called_once()
-        scan.assert_called_once()
-        assert capsys.readouterr().err.count("ERROR") == 1
+        asked = 2 if found_since else 1
+        assert ask.call_count == asked
+        assert capsys.readouterr().err.count("ERROR") == asked
 
     def test_no_output_when_nothing_leaked(self, capsys: pytest.CaptureFixture[str]) -> None:
         """A clean scan prints nothing — no empty ERROR block."""
@@ -570,3 +577,24 @@ class TestLeakedCredentialsScan:
             _confirm_leaked_credentials(Path("/tmp/terok-testing/mounts"))
 
         assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("switched", [False, True])
+def test_preflight_stops_when_the_mount_switches_while_asking(switched: bool) -> None:
+    """A replacement launch re-reads the project; its answer must cover that mount."""
+    from terok.lib.orchestration import environment
+
+    shared = SimpleNamespace(name="proj", credentials_scope="shared")
+    scoped = SimpleNamespace(
+        name="proj", credentials_scope="project", project_mounts_dir=MOCK_BASE / "proj-mounts"
+    )
+    with (
+        patch.object(environment, "_confirm_leaked_credentials") as asked,
+        patch.object(environment, "load_project", return_value=scoped if switched else shared),
+    ):
+        if switched:
+            with pytest.raises(SystemExit, match="changed its credential mount"):
+                environment.confirm_leaked_credentials(shared)
+        else:
+            environment.confirm_leaked_credentials(shared)
+    asked.assert_called_once_with(environment.sandbox_live_mounts_dir())

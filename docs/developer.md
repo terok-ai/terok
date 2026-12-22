@@ -547,6 +547,12 @@ terminal run as captured child processes instead:
   survives hidden viewers, never pushes a screen).
 - **`tui/worker_actions.py`** — one thin child-process entrypoint per
   dispatched TUI action; add new actions here.
+- **Questions to the operator** — a child process asks through
+  `confirm_or_exit()` on a private connection that the dispatcher opens for
+  it alone (`TEROK_QUESTION_FD`, `tui/questions.py`).  SSH passphrases keep
+  their own channel (`terok-askpass`, `tui/askpass_service.py`).  Both wait
+  on the action through `tui/pending_prompt.py`: a pending input that
+  **Answer prompt** opens, one dialog at a time.
 - **`WorkerLogScreen`** — live tail view over an entry;
   `ConsoleOutputScreen` lists all entries.
 - Interactive workflows are native widgets (`tui/text_screens.py` for

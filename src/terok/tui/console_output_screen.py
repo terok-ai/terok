@@ -95,6 +95,10 @@ class BackgroundActions(Static):
         background: $primary;
         color: $text;
     }
+    BackgroundActions.failed {
+        color: $error;
+        text-style: bold;
+    }
     BackgroundActions.needs-input {
         color: $warning;
         text-style: bold;
@@ -119,11 +123,17 @@ class BackgroundActions(Static):
             self._unsubscribe()
 
     def _update_count(self) -> None:
-        """Count waiting actions as active until they actually finish."""
+        """Count waiting actions as active, and failures until a view has shown them."""
         active = self._registry.running
         waiting = sum(bool(entry.pending_inputs) for entry in active)
-        suffix = f" · {waiting} needs input" if waiting else ""
-        self.update(Text(f"{len(active)} active{suffix}"))
+        failed = len(self._registry.unseen_failures)
+        parts = [
+            f"{len(active)} active",
+            *([f"{waiting} needs input"] if waiting else []),
+            *([f"{failed} failed"] if failed else []),
+        ]
+        self.update(Text(" · ".join(parts)))
+        self.set_class(bool(failed), "failed")
         self.set_class(bool(waiting), "needs-input")
 
     def on_click(self) -> None:

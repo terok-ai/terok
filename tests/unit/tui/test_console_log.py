@@ -15,20 +15,26 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from textual.app import App
+from textual.pilot import Pilot
 
+from terok.lib.util.confirm import ASSUME_YES_ENV
 from terok.lib.util.subprocess_env import child_process_env
-from terok.tui import _worker_entry
+from terok.tui import _worker_entry, console_log
 from terok.tui.console_log import (
     ConsoleLogEntry,
     ConsoleLogMixin,
     ConsoleLogRegistry,
     LogStatus,
+    Remedy,
     worker_argv,
 )
+from terok.tui.pending_prompt import PendingPrompts
+from terok.tui.questions import QuestionModal
 
 # ── ConsoleLogEntry ───────────────────────────────────────────────────
 
@@ -260,6 +266,94 @@ class _DispatchHost(ConsoleLogMixin, App):
         """Start with an empty registry."""
         super().__init__()
         self.console_logs = ConsoleLogRegistry()
+        self.pending_prompts = PendingPrompts(self)
+
+
+#: A child that asks once, as a launch does, and reports going on.
+_ASKS = (
+    "from terok.lib.util.confirm import confirm_or_exit\n"
+    "confirm_or_exit('Launch anyway?', hint='stopped')\n"
+    "print('launched')"
+)
+
+
+async def _until(pilot: Pilot, condition: Callable[[], bool], timeout: float = 10.0) -> None:
+    """Let the app run until *condition* holds."""
+    async with asyncio.timeout(timeout):
+        while not condition():
+            await pilot.pause(0.02)
+
+
+@pytest.mark.parametrize(("button", "exit_code"), [("#question-yes", 0), ("#question-no", 1)])
+async def test_a_background_action_asks_its_operator(
+    monkeypatch: pytest.MonkeyPatch, button: str, exit_code: int
+) -> None:
+    """The question waits for **Answer prompt** without taking focus; only the answer decides."""
+    monkeypatch.delenv(ASSUME_YES_ENV, raising=False)
+    app = _DispatchHost()
+    async with app.run_test() as pilot:
+        background = app.screen
+        entry = app.dispatch_console_command([sys.executable, "-c", _ASKS], title="launch")
+        await _until(pilot, lambda: entry.pending_inputs == 1)
+        assert entry.status is LogStatus.WAITING
+        assert app.screen is background
+        entry.request_input()
+        await pilot.pause()
+        assert isinstance(app.screen, QuestionModal)
+        await pilot.click(button)
+        await asyncio.wait_for(entry.wait(), timeout=10.0)
+    assert entry.exit_code == exit_code
+    assert "Launch anyway?" in entry.lines
+    assert ("launched" in entry.lines) is (exit_code == 0)
+
+
+async def test_a_question_closes_with_its_action(tmp_path: Path) -> None:
+    """An action that stops waiting takes its question and its open dialog with it."""
+    app = _DispatchHost()
+    release = tmp_path / "release"
+    stops = (
+        "import os, socket, sys, time\n"
+        "from terok.lib.util.confirm import QUESTION_FD_ENV, encode_question\n"
+        "tui = socket.fromfd(int(os.environ[QUESTION_FD_ENV]), socket.AF_UNIX, socket.SOCK_STREAM)\n"
+        "tui.sendall(encode_question('Launch anyway?'))\n"
+        "while not os.path.exists(sys.argv[1]):\n"
+        "    time.sleep(0.01)"
+    )
+    async with app.run_test() as pilot:
+        background = app.screen
+        entry = app.dispatch_console_command(
+            [sys.executable, "-c", stops, str(release)], title="launch"
+        )
+        try:
+            await _until(pilot, lambda: entry.pending_inputs == 1)
+            entry.request_input()
+            await pilot.pause()
+            assert isinstance(app.screen, QuestionModal)
+        finally:
+            release.touch()  # never leave the child polling
+            await asyncio.wait_for(entry.wait(), timeout=10.0)
+        await _until(pilot, lambda: app.screen is background)
+    assert entry.ok
+    assert entry.pending_inputs == 0
+
+
+async def test_no_question_connection_fails_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without its question connection the child never starts, and the entry says so."""
+    app = _DispatchHost()
+
+    def exhausted() -> None:
+        raise OSError("Too many open files")
+
+    monkeypatch.setattr(console_log.socket, "socketpair", exhausted)
+    completed: list[ConsoleLogEntry] = []
+    async with app.run_test():
+        entry = app.dispatch_console_command(
+            [sys.executable, "-c", "print('ran')"], title="start", on_complete=completed.append
+        )
+        await asyncio.wait_for(entry.wait(), timeout=10.0)
+    assert entry.exit_code == 127
+    assert "[failed to launch] Too many open files" in entry.lines
+    assert completed == [entry]
 
 
 @pytest.mark.asyncio
@@ -448,3 +542,50 @@ async def test_dispatch_assigns_action_identity_to_child(monkeypatch: pytest.Mon
         await asyncio.wait_for(entry.wait(), timeout=10)
     assert entry.ok
     assert str(entry.id) in entry.lines
+
+
+# ── Remedies and attention ────────────────────────────────────────────
+
+
+def test_remedy_is_offered_for_its_exit_code_and_taken_once() -> None:
+    """The exit code selects the offer; taking it spends it and answers the failure."""
+    taken: list[str] = []
+    remedies = {75: Remedy("recreate the container", "R", lambda: taken.append("R"))}
+    entry = ConsoleLogRegistry().create("restart", ["x"], "x", remedies)
+    remedies.clear()
+    assert entry.remedy is None, "nothing is offered while the action runs"
+    entry.take_remedy()
+    entry.finish(75)
+    assert entry.remedy is not None
+    assert entry.remedy.key_display == "Shift+R"
+    assert entry.unseen_failure
+    entry.take_remedy()
+    entry.take_remedy()
+    assert taken == ["R"]
+    assert entry.remedy is None
+    assert not entry.unseen_failure
+
+
+def test_no_remedy_for_another_exit_code() -> None:
+    """A different failure must not be bypassed with an unrelated remedy."""
+    entry = _entry(remedies={75: Remedy("recreate the container", "R", pytest.fail)})
+    entry.finish(1)
+    assert entry.remedy is None
+    entry.take_remedy()
+
+
+def test_failures_stay_unseen_until_a_view_shows_them() -> None:
+    """Observers hear about a failure and about it being seen, after the action ended."""
+    registry = ConsoleLogRegistry()
+    unseen: list[int] = []
+    registry.subscribe(lambda: unseen.append(len(registry.unseen_failures)))
+    done = registry.create("done", ["x"], "x")
+    failed = registry.create("failed", ["x"], "x")
+    failed.mark_seen()
+    done.finish(0)
+    failed.finish(1)
+    assert registry.unseen_failures == [failed]
+    failed.mark_seen()
+    failed.mark_seen()
+    assert registry.unseen_failures == []
+    assert unseen == [0, 0, 0, 1, 0]

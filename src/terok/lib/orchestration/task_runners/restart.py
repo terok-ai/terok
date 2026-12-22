@@ -85,21 +85,24 @@ def ensure_task_running(
     *,
     mode: str | None = None,
     unrestricted: bool | None = None,
+    recreate_if_needed: bool = False,
 ) -> None:
     """Bring a task to running without bouncing it.
 
     The attach flavor of the restart ladder: already running → report
     how to reach it; stopped → resume; never launched → first launch.
-    A lost container requires explicit recreation. A first attach
-    selects *mode*; later attaches must match the recorded mode.
-    *unrestricted* seeds a launch; a resume keeps the
-    existing container as-is.
+    A lost container requires explicit recreation: *recreate_if_needed*
+    allows it, as in [`task_restart`][terok.lib.orchestration.task_runners.restart.task_restart].
+    A first attach selects *mode*; later attaches must match the recorded
+    mode. *unrestricted* seeds a launch; a resume keeps the existing
+    container as-is.
     """
     _make_running(
         project_name,
         task_id,
         bounce=False,
         fresh=False,
+        recreate_if_needed=recreate_if_needed,
         mode_override=mode,
         unrestricted=unrestricted,
     )

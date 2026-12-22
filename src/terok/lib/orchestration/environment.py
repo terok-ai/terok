@@ -33,7 +33,7 @@ from ..core.config import (
     make_sandbox_config,
     sandbox_live_mounts_dir,
 )
-from ..core.projects import ProjectConfig
+from ..core.projects import ProjectConfig, load_project
 from ..util.confirm import confirm_or_exit
 from ..util.host_cmd import WORKSPACE_DANGEROUS_DIRNAME, WORKSPACE_SEED_PENDING
 
@@ -551,17 +551,25 @@ def _vault_patch_provider_sets(
     return enabled, disabled
 
 
-_approved_mounts: set[Path] = set()
-"""Mount trees whose leaked credentials the operator has already accepted in this process."""
+_approved_leaks: dict[Path, frozenset[tuple[str, Path]]] = {}
+"""The leaked credential files the operator has accepted in this process, by mount tree."""
 
 
 def confirm_leaked_credentials(project: ProjectConfig) -> None:
     """Preflight for a launch that first destroys something: ask about leaked credentials now.
 
-    The launch asks again on its own path; an approval given here is
-    remembered for the process, so the question is put once.
+    The launch checks again on its own path.  An approval given here
+    covers the files it showed, so the launch asks again only about a file
+    found since.  The launch also re-reads the project: a mount switched
+    while the question was open stops here, before anything is destroyed.
     """
-    _confirm_leaked_credentials(project_mounts_dir(project))
+    mounts_dir = project_mounts_dir(project)
+    _confirm_leaked_credentials(mounts_dir)
+    if project_mounts_dir(load_project(project.name)) != mounts_dir:
+        raise SystemExit(
+            f"Project {project.name} changed its credential mount while the launch "
+            "question was open; nothing was replaced. Retry."
+        )
 
 
 def _confirm_leaked_credentials(mounts_dir: Path) -> None:
@@ -588,9 +596,10 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
     from ..core.config import is_claude_oauth_exposed, is_codex_oauth_exposed
     from ..util.ansi import bold, red, supports_color, yellow
 
-    if mounts_dir in _approved_mounts:
-        return
     leaked = scan_leaked_credentials(mounts_dir)
+    found = frozenset(leaked)
+    if (approved := _approved_leaks.get(mounts_dir)) is not None and found <= approved:
+        return
     color = supports_color()
 
     def _block(paint: Callable[[str, bool], str], text: str) -> None:
@@ -631,7 +640,7 @@ def _confirm_leaked_credentials(mounts_dir: Path) -> None:
                 "Run `terok vault clean` to remove them, or pass --yes to launch anyway."
             ),
         )
-        _approved_mounts.add(mounts_dir)
+        _approved_leaks[mounts_dir] = found
 
 
 # ---------- Clone-cache workspace seeding ----------

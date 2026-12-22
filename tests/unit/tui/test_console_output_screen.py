@@ -260,3 +260,21 @@ async def test_status_icons_honor_no_emoji_mode(monkeypatch: pytest.MonkeyPatch)
     async with app.run_test():
         label = app.screen.query_one(ConsoleActionRow).query_one(Label)
         assert "[running] Build [demo]" in str(label.render())
+
+
+@pytest.mark.asyncio
+async def test_counter_keeps_a_failure_until_its_log_is_shown() -> None:
+    """A failure outlasts its toast in the counter, and clears once its log is opened."""
+    registry = ConsoleLogRegistry()
+    app = _CounterHost(registry)
+    async with app.run_test() as pilot:
+        counter = app.query_one(BackgroundActions)
+        entry = registry.create("Starting CLI container", ["x"], "x")
+        entry.finish(1)
+        await pilot.pause()
+        assert "0 active · 1 failed" in str(counter.render())
+        assert counter.has_class("failed")
+        await pilot.app.push_screen(WorkerLogScreen(entry))
+        await pilot.pause()
+        assert "failed" not in str(counter.render())
+        assert not counter.has_class("failed")

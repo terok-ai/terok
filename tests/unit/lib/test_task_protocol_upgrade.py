@@ -162,6 +162,28 @@ def test_current_running_container_is_not_recreated(upgrade_task: SimpleNamespac
     task.toad.assert_not_called()
 
 
+@pytest.mark.parametrize("obsolete", [False, True])
+def test_recovery_replaces_only_a_container_that_still_needs_it(
+    upgrade_task: SimpleNamespace, obsolete: bool
+) -> None:
+    """A late Recreate offer neither bounces a recovered task nor spares an obsolete one."""
+    task = upgrade_task
+    task.container.state = "running"
+    if obsolete:
+        task.container.env = {"TEROK_CONTAINER_PROTOCOL": "3"}
+
+    restart.ensure_task_running(task.project.name, "1", recreate_if_needed=True)
+
+    task.container.start.assert_not_called()
+    if obsolete:
+        task.sandbox.rm.assert_called_once_with([task.container.id])
+        task.cli.assert_called_once()
+    else:
+        task.container.stop.assert_not_called()
+        task.sandbox.rm.assert_not_called()
+        task.cli.assert_not_called()
+
+
 @pytest.mark.parametrize("fresh", [False, True])
 @pytest.mark.parametrize("mode", ["cli", "toad"])
 @pytest.mark.parametrize("state", ["running", "exited"])

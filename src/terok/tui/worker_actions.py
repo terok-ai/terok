@@ -345,7 +345,7 @@ def selinux_switch_to_tcp() -> None:
 
 # ── Task lifecycle ────────────────────────────────────────────────────
 
-# Tell the restart viewer when it can offer replacement, without parsing logs.
+# Tell the log viewer when it can offer replacement, without parsing logs.
 RECREATE_REQUIRED_EXIT = 75
 
 
@@ -364,6 +364,17 @@ def task_restart(project_name: str, task_id: str) -> None:
     except RecreationRequired as exc:
         print(exc)
         raise SystemExit(RECREATE_REQUIRED_EXIT) from None
+
+
+def task_recover(project_name: str, task_id: str) -> None:
+    """Bring *task_id* back to running, replacing its container only if still needed.
+
+    The remedy a refused restart offers, possibly long after the refusal:
+    a task that recovered meanwhile is left alone, a stopped one resumes.
+    """
+    from terok.lib.api import ensure_task_running
+
+    ensure_task_running(project_name, task_id, recreate_if_needed=True)
 
 
 def task_recreate(project_name: str, task_id: str) -> None:

@@ -178,6 +178,7 @@ if _HAS_TEXTUAL:
     from .clipboard import get_clipboard_helper_status
     from .console_log import ConsoleLogMixin, ConsoleLogRegistry
     from .console_output_screen import BackgroundActions
+    from .pending_prompt import PendingPrompts
     from .polling import PollingMixin
     from .project_actions import ProjectActionsMixin
     from .screens import (
@@ -387,6 +388,8 @@ if _HAS_TEXTUAL:
             # (image builds, gate/vault ops, container starts).  In-memory
             # only — forgotten when the app closes.
             self.console_logs = ConsoleLogRegistry()
+            # Passphrases and launch questions waiting on those actions.
+            self.pending_prompts = PendingPrompts(self)
 
             self.current_project_name: str | None = None
             self.current_task: TaskMeta | None = None
@@ -2323,7 +2326,7 @@ if _HAS_TEXTUAL:
             the lifetime of the TUI.  ``action_quit`` tears it down.
             """
             if self._askpass_service is None:
-                self._askpass_service = AskpassService(self)
+                self._askpass_service = AskpassService(self, prompts=self.pending_prompts)
             await self._askpass_service.start()
             return self._askpass_service
 

@@ -418,6 +418,13 @@ def test_restart_refusal_reports_the_reason_without_replacing(capsys) -> None:
     restart.assert_called_once_with("proj", "tid")
 
 
+def test_task_recover_replaces_only_if_still_needed() -> None:
+    """The restart's remedy brings the task up without bouncing a recovered one."""
+    with mock.patch("terok.lib.api.ensure_task_running") as ensure:
+        worker_actions.task_recover("proj", "tid")
+    ensure.assert_called_once_with("proj", "tid", recreate_if_needed=True)
+
+
 def test_task_recreate_delegates_with_fresh() -> None:
     """``task_recreate`` forwards to the facade with ``fresh=True`` (recreate rung)."""
     with mock.patch("terok.lib.api.task_restart") as m_restart:

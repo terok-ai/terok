@@ -5,6 +5,7 @@
 
 """Full-page and modal Textual screens for the terok TUI."""
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from textual import events, screen
@@ -1439,6 +1440,8 @@ class TaskLaunchScreen(
 
     The task already exists and its container starts in the background.
     Leaving the name field saves a rename; empty input restores the last name.
+    The status line follows that start action: a question it waits on gets
+    an **Answer prompt** button, and a failure stops the readiness polling.
 
     Dismisses with ``(project_name, task_id, task_name, container_name,
     agent, prompt)``.  ``agent`` is the chosen shell/agent on Login and
@@ -1458,7 +1461,7 @@ class TaskLaunchScreen(
     }
 
     #launch-dialog {
-        width: 70;
+        width: 72;
         height: 28;
         max-height: 100%;
         border: heavy $primary;
@@ -1470,6 +1473,16 @@ class TaskLaunchScreen(
 
     #launch-status {
         margin-bottom: 1;
+    }
+
+    #launch-status.-waiting {
+        color: $warning;
+        text-style: bold;
+    }
+
+    #launch-status.-failed {
+        color: $error;
+        text-style: bold;
     }
 
     #launch-name {
@@ -1529,16 +1542,17 @@ class TaskLaunchScreen(
         # stays backgrounded; "Show log" is the only thing that foregrounds
         # its WorkerLogScreen view.
         self._console_entry = console_entry
+        self._unsubscribe_entry: Callable[[], None] | None = None
         self._container_ready = False
+        self._container_status = "Starting container\u2026"
         self._poll_timer: Timer | None = None
         self._probe_in_flight = False
-        self._start_time = 0.0
 
     def compose(self) -> ComposeResult:
         """Build name and prompt inputs, agent selector, status, and action buttons."""
         with Vertical(id="launch-dialog") as dialog:
             yield Input(value=self._task_name, placeholder="Task name", id="launch-name")
-            yield Static("Status: Starting container\u2026", id="launch-status")
+            yield Static(f"Status: {self._container_status}", id="launch-status")
 
             yield _SubmittablePromptArea(
                 placeholder="Initial prompt (optional)", id="launch-prompt"
@@ -1562,6 +1576,7 @@ class TaskLaunchScreen(
             with Horizontal(id="launch-buttons"):
                 if self._console_entry is not None:
                     yield Button("Show log", id="btn-show-log", variant="default")
+                yield Button("Answer prompt", id="btn-answer", variant="primary")
                 yield Button("Dismiss", id="btn-dismiss", variant="default")
                 yield Button("Login", id="btn-login", variant="primary", disabled=True)
         dialog.border_title = f"CLI Task {self._task_id}"
@@ -1608,13 +1623,59 @@ class TaskLaunchScreen(
         select.disabled = False
 
     def on_mount(self) -> None:
-        """Start polling for container readiness and focus the name input."""
-        import time
-
+        """Start polling for container readiness, follow the start action, focus the name."""
         self.query_one("#launch-name", Input).focus()
         self._refresh_hint()
-        self._start_time = time.monotonic()
+        if self._console_entry is not None:
+            self._unsubscribe_entry = self._console_entry.subscribe_state(self._show_start_state)
         self._poll_timer = self.set_interval(1.5, self._poll_status)
+        self._show_start_state()
+
+    def on_unmount(self) -> None:
+        """Stop polling and following the start action once the dialog is gone."""
+        if self._unsubscribe_entry is not None:
+            self._unsubscribe_entry()
+            self._unsubscribe_entry = None
+        self._stop_polling()
+
+    def _start_failed(self) -> bool:
+        """Whether the background start action has exited unsuccessfully."""
+        from .console_log import LogStatus
+
+        entry = self._console_entry
+        return entry is not None and entry.status is LogStatus.FAILED
+
+    def _show_start_state(self) -> None:
+        """Offer the start action's pending question; stop polling on failure."""
+        entry = self._console_entry
+        failed = self._start_failed()
+        self.query_one("#btn-answer", Button).display = bool(entry and entry.pending_inputs)
+        for show_log in self.query("#btn-show-log").results(Button):
+            show_log.variant = "error" if failed else "default"
+        if failed:
+            self._stop_polling()
+        self._render_status()
+
+    def _render_status(self) -> None:
+        """Show what blocks the start, else the container state from the last probe."""
+        entry = self._console_entry
+        waiting = bool(entry and entry.pending_inputs)
+        failed = self._start_failed()
+        status = self.query_one("#launch-status", Static)
+        if waiting:
+            status.update("Status: Waiting for your answer")
+        elif failed and entry is not None:
+            status.update(f"Status: Failed to start (exit {entry.exit_code})")
+        else:
+            status.update(f"Status: {self._container_status}")
+        status.set_class(waiting, "-waiting")
+        status.set_class(failed, "-failed")
+
+    def _stop_polling(self) -> None:
+        """Stop the readiness probe timer."""
+        if self._poll_timer is not None:
+            self._poll_timer.stop()
+            self._poll_timer = None
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         """Refresh the Enter hint whenever focus moves between the dialog's controls."""
@@ -1699,11 +1760,6 @@ class TaskLaunchScreen(
         if self._container_ready:
             self._do_login()
 
-    # If no container has appeared within this many wall-clock seconds, assume
-    # the launch failed and surface a hint.  Wall-clock based (not tick count)
-    # so the hint still fires when a probe is wedged on ``podman inspect``.
-    _POLL_STALL_TIMEOUT_S = 90.0
-
     def _probe_readiness(self) -> tuple[str | None, bool]:
         """Synchronous readiness probe — runs in a worker thread.
 
@@ -1735,23 +1791,14 @@ class TaskLaunchScreen(
         2. The task metadata has a ``mode`` set (the runner finished init).
         This prevents premature Login attempts before init scripts complete.
 
-        If the container never appears after many polls, updates the status
-        to indicate a likely launch failure so the user can dismiss.
+        Failure is not guessed from here: the start action's own exit says
+        so, and the status line shows it.
         """
         import asyncio
-        import time
-
-        elapsed = time.monotonic() - self._start_time
-        stalled = elapsed >= self._POLL_STALL_TIMEOUT_S
-        status_widget = self.query_one("#launch-status", Static)
 
         # The probe shells out to podman; skip overlapping ticks so a slow
         # subprocess can't fan out into a backlog of in-flight threads.
-        # The stall hint still fires here so a wedged ``podman inspect`` can
-        # surface a failure to the user.
         if self._probe_in_flight:
-            if stalled:
-                status_widget.update("Status: Launch may have failed \u2014 check notifications")
             return
 
         self._probe_in_flight = True
@@ -1760,20 +1807,19 @@ class TaskLaunchScreen(
         finally:
             self._probe_in_flight = False
 
+        if self._start_failed():
+            return
         if state == "running" and has_mode:
-            status_widget.update("Status: Container ready")
+            self._container_status = "Container ready"
             self._container_ready = True
             self.query_one("#btn-login", Button).disabled = False
             self._refresh_hint()
-            if self._poll_timer:
-                self._poll_timer.stop()
-                self._poll_timer = None
+            self._stop_polling()
         elif state == "running":
-            status_widget.update("Status: Initializing\u2026")
+            self._container_status = "Initializing\u2026"
         elif state:
-            status_widget.update(f"Status: {state}")
-        elif stalled:
-            status_widget.update("Status: Launch may have failed \u2014 check notifications")
+            self._container_status = state
+        self._render_status()
 
     def on_input_submitted(self, event: "Input.Submitted") -> None:
         """Advance from the task name to the instructions without logging in."""
@@ -1782,15 +1828,19 @@ class TaskLaunchScreen(
             event.stop()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        """Handle Login, Dismiss, or Show-log button clicks."""
+        """Handle Login, Dismiss, Show-log, or Answer-prompt button clicks."""
         if event.button.id == "btn-login":
             self._do_login()
         elif event.button.id == "btn-dismiss":
             self._dismiss_keeping_prompt()
-        elif event.button.id == "btn-show-log" and self._console_entry is not None:
+        elif self._console_entry is None:
+            return
+        elif event.button.id == "btn-show-log":
             from .worker_log_screen import WorkerLogScreen
 
             self.app.push_screen(WorkerLogScreen(self._console_entry))
+        elif event.button.id == "btn-answer":
+            self._console_entry.request_input()
 
     def _build_result(
         self, agent: str | None
@@ -1835,12 +1885,6 @@ class TaskLaunchScreen(
     def action_dismiss_screen(self) -> None:
         """Dismiss the launch screen without logging in (prompt is preserved)."""
         self._dismiss_keeping_prompt()
-
-    def on_unmount(self) -> None:
-        """Clean up the polling timer."""
-        if self._poll_timer:
-            self._poll_timer.stop()
-            self._poll_timer = None
 
 
 # ---------------------------------------------------------------------------

@@ -19,7 +19,12 @@ from typing import Any
 
 from terok_util import require_host_tool
 
+from ..util.confirm import ASSUME_YES_ENV, QUESTION_FD_ENV
+
 logger = logging.getLogger(__name__)
+
+# How this launch answers its questions; a launch started from a hook asks its own.
+_LAUNCH_ANSWERS = frozenset({ASSUME_YES_ENV, QUESTION_FD_ENV})
 
 _STARTUP_HOOK_TIMEOUT = 120  # seconds for pre_start / post_start / post_ready
 _STOP_HOOK_TIMEOUT = 30  # seconds for post_stop
@@ -38,9 +43,12 @@ def _build_hook_env(
     web_port: int | None = None,
     task_dir: Path | None = None,
 ) -> dict[str, str]:
-    """Build the environment dict passed to hook commands."""
+    """Build the environment dict passed to hook commands.
+
+    The launch's own answers stay behind: a ``terok`` run from a hook asks again.
+    """
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in _LAUNCH_ANSWERS},
         "TEROK_HOOK": hook_name,
         "TEROK_PROJECT_NAME": project_name,
         "TEROK_TASK_ID": str(task_id),
