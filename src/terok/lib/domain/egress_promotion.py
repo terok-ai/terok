@@ -1270,7 +1270,7 @@ class _AllowSource:
         for host, port in self.entries:
             if not _covers(host, candidate.target, suffix=suffix and port is None and not private):
                 continue
-            if private and (net := _as_network(host)) is not None and not net.is_private:
+            if private and (net := _as_network(host)) is not None and net.is_global:
                 continue
             if port is None:
                 return True

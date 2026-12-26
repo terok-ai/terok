@@ -12,12 +12,14 @@ leaked-credential scan with exposed-token filtering.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
+from terok.lib.core.project_model import ProjectConfig
 from terok.lib.integrations.executor import CLAUDE_OAUTH_UNROUTED_ENV, CLAUDE_OAUTH_UNROUTED_ON
 from tests.testfs import MOCK_BASE
 from tests.testnet import VAULT_LOOPBACK_URL
@@ -208,9 +210,12 @@ class TestUnreadyDefaultAgentHint:
         assert "provider 'openrouter'" in err
         assert "terok auth openrouter" in err
 
-    def test_project_scope_names_the_project_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """A project-scoped bucket is filled with ``--project``."""
-        err = self._warn({}, capsys, credentials_scope="project")
+    @pytest.mark.parametrize("scope", ["project", "shared-login"])
+    def test_own_folders_name_the_project_flag(
+        self, capsys: pytest.CaptureFixture[str], scope: str
+    ) -> None:
+        """``--project`` fills a project's own bucket, and its own folders when exposed."""
+        err = self._warn({}, capsys, credentials_scope=scope)
 
         assert "terok auth claude --project proj" in err
 
@@ -564,6 +569,28 @@ class TestLeakedCredentialsScan:
         assert ask.call_count == asked
         assert capsys.readouterr().err.count("ERROR") == asked
 
+    def test_the_remedy_names_the_folders_that_hold_the_file(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``vault clean`` alone works on the host-wide folders, which a project may not use."""
+        from terok.lib.orchestration.environment import _confirm_leaked_credentials
+
+        monkeypatch.delenv("TEROK_ASSUME_YES", raising=False)
+        own = MOCK_BASE / "my project" / "mounts"
+        with (
+            patch(
+                "terok.lib.integrations.executor.scan_leaked_credentials",
+                return_value=[("claude", own / ".credentials.json")],
+            ),
+            patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
+            patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
+            pytest.raises(SystemExit) as stop,
+        ):
+            _confirm_leaked_credentials(own)
+
+        assert f"`terok vault clean --mounts '{own}'`" in str(stop.value)
+        assert "Every task of this project" in capsys.readouterr().err
+
     def test_no_output_when_nothing_leaked(self, capsys: pytest.CaptureFixture[str]) -> None:
         """A clean scan prints nothing — no empty ERROR block."""
         from terok.lib.orchestration.environment import _confirm_leaked_credentials
@@ -601,3 +628,139 @@ def test_preflight_stops_when_the_mount_switches_while_asking(switched: bool) ->
         else:
             environment.confirm_leaked_credentials(shared, roster)
     asked.assert_called_once_with(environment.sandbox_live_mounts_dir(), roster)
+
+
+def _wizard_project(**answers: str) -> ProjectConfig:
+    """A project from the wizard: *answers*, and the first choice or the default elsewhere."""
+    from terok.lib.core.projects import load_project
+    from terok.lib.domain.wizards.new_project import (
+        QUESTIONS,
+        render_project_yaml,
+        write_project_yaml,
+    )
+
+    choices = {q.key: q.resolve_choices()[0].slug for q in QUESTIONS if q.kind == "choice"}
+    values = {q.key: q.default for q in QUESTIONS} | choices | {"project_name": "fresh"} | answers
+    write_project_yaml("fresh", render_project_yaml(values))
+    return load_project("fresh")
+
+
+def test_a_new_project_uses_the_host_wide_login_in_its_own_folders() -> None:
+    """The wizard's defaults, launched up to the container spec, with no login of its own."""
+    import json
+
+    from terok_sandbox import SandboxConfig
+
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project()
+
+    db = SandboxConfig().open_credential_db()
+    login = {"type": "oauth", "access_token": "real-token", "subscription_type": "max"}
+    db.store_credential("default", "anthropic", login)
+    db.close()
+    with (
+        patch("terok.lib.core.config.get_vault_bypass", return_value=False),
+        patch("terok.lib.core.config.is_claude_oauth_proxied", return_value=True),
+    ):
+        _env, volumes, _egress, _context = build_task_env_and_volumes(project, "abc12")
+
+    mounted = {str(v.container_path): v for v in volumes}
+    folder = mounted["/home/dev/.claude"].host_path
+    assert folder == project.root / "mounts" / "_claude-config"
+    shadow = mounted["/home/dev/.claude/.credentials.json"]
+    assert json.loads(shadow.host_path.read_text())["claudeAiOauth"]["subscriptionType"] == "max"
+    assert not any("real-token" in p.read_text() for p in folder.iterdir())
+    assert project.shield_down_on_task_run is False
+
+
+_REAL_LOGIN = '{"claudeAiOauth": {"accessToken": "real-token", "refreshToken": "real-refresh"}}'
+
+
+@pytest.fixture
+def exposed_claude() -> Iterator[None]:
+    """``experimental`` and ``agent.claude.expose_oauth_token``, with the vault in use."""
+    with (
+        patch("terok.lib.core.config.get_vault_bypass", return_value=False),
+        patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True),
+    ):
+        yield
+
+
+def _write_login(folder: Path) -> Path:
+    """Put a real Claude login into the agent folders under *folder*."""
+    login = folder / "_claude-config" / ".credentials.json"
+    login.parent.mkdir(parents=True, exist_ok=True)
+    login.write_text(_REAL_LOGIN)
+    return login
+
+
+@pytest.mark.usefixtures("exposed_claude")
+@pytest.mark.parametrize("origin", ["wizard", "existing"])
+def test_an_exposed_login_serves_all_projects_from_one_folder(
+    origin: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One folder and one login on the host, whatever number of projects and tasks use them.
+
+    That is what the wizard proposes while a login is exposed, and what a
+    project without the key has always had.
+    """
+    from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.core.projects import load_project
+    from terok.lib.domain.wizards.new_project import write_project_yaml
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    if origin == "wizard":
+        project = _wizard_project()
+        assert project.shield_down_on_task_run is False
+    else:
+        write_project_yaml("old", "project:\n  name: old\n  security_class: online\n")
+        project = load_project("old")
+    login = _write_login(sandbox_live_mounts_dir())
+
+    for task_id in ("abc12", "def34"):
+        env, volumes, egress, _context = build_task_env_and_volumes(project, task_id)
+        mounted = {str(v.container_path): v for v in volumes}
+        assert mounted["/home/dev/.claude"].host_path == login.parent
+        assert not mounted["/home/dev/.claude"].read_only
+        assert "/home/dev/.claude/.credentials.json" not in mounted
+        assert login.read_text() == _REAL_LOGIN
+        assert not {"ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"} & env.keys()
+        assert {"api.anthropic.com", "platform.claude.com"} <= set(egress.provider_allow)
+    err = capsys.readouterr().err
+    assert "EXPOSED" in err
+    assert "no login" not in err
+
+
+@pytest.mark.usefixtures("exposed_claude")
+@pytest.mark.parametrize("scope", ["project", "shared-login"])
+def test_an_exposed_login_works_from_a_projects_own_folder(
+    scope: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Own folders stay a choice: the project's own login counts, the host-wide one does not.
+
+    While the project has none, the launch says how to get one.  With logins of
+    its own in every respect (``project``) it stops there, as it does for the vault.
+    """
+    from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project(credentials_scope=scope)
+    _write_login(sandbox_live_mounts_dir())
+    if scope == "project":
+        with pytest.raises(SystemExit, match="terok auth claude --project fresh"):
+            build_task_env_and_volumes(project, "abc12")
+    else:
+        build_task_env_and_volumes(project, "abc12")
+        err = capsys.readouterr().err
+        assert "terok auth claude --project fresh" in err
+        assert "credentials.scope: shared" in err
+
+    login = _write_login(project.root / "mounts")
+    _env, volumes, egress, _context = build_task_env_and_volumes(project, "def34")
+    assert "no login" not in capsys.readouterr().err
+    mounted = {str(v.container_path): v for v in volumes}
+    assert mounted["/home/dev/.claude"].host_path == login.parent
+    assert "/home/dev/.claude/.credentials.json" not in mounted
+    assert login.read_text() == _REAL_LOGIN
+    assert "api.anthropic.com" in egress.provider_allow

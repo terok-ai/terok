@@ -17,8 +17,22 @@ This page explains **what you lose** when the shield is weakened or absent.
 | State | Meaning | Risk |
 |-------|---------|------|
 | **up** (deny-all) | Only allowlisted IPs/domains and the gate server are reachable | Low — intended production state |
-| **down** | Egress allowed except private ranges and denied hosts (`down --disengage` lifts even those — the **disengaged** posture enforces nothing); audit logging still active | High — see [Shield Down](#shield-down) |
+| **down** | Egress allowed except private ranges, denied hosts, and DNS servers other than the task's own (`down --disengage` lifts even those — the **disengaged** posture enforces nothing); audit logging still active | High — see [Shield Down](#shield-down) |
 | **disabled** / missing | No firewall hooks installed at all; no audit logging | Highest — see [Shield Disabled](#shield-disabled-or-missing) |
+
+**Which state a task starts in** is set by `shield.down_on_task_run`:
+
+- The new-project wizard writes `false` to `project.yml`, so the tasks of a new
+  project start **up**, with the egress sets that you chose.
+- A project without the key follows `config.yml`, where the default is `true`:
+  its tasks start **down** until you raise the shield.  Projects created before
+  the wizard wrote the key are in this group.  To move one, set
+  `down_on_task_run: false` and grant the hosts that it needs;
+  [`terok shield harvest`](#reading-back-what-a-task-needed) lists them.
+
+The setting applies when a task's container is created.  An existing task keeps
+its state, also over a restart (`shield.on_task_restart: retain`, the default):
+raise it with `terok shield up <project> <task>`.
 
 ---
 
@@ -27,8 +41,11 @@ This page explains **what you lose** when the shield is weakened or absent.
 When the shield is **down** — whether via `terok shield down`, the TUI
 toggle, or the `shield.down_on_task_run` config — the nftables rules
 switch to allow, but the OCI hook infrastructure remains in place and the
-private-range (RFC 1918) reject and the explicit deny sets stay unless you
+private-range reject (RFC 1918 and RFC 6598) and the explicit deny sets stay unless you
 pass `--disengage` — the **disengaged** posture enforces nothing at all.
+Ports 53 and 853 (DNS, and DNS over TLS or QUIC) are refused too, except to the
+task's own resolver and to a server that you allow.  DNS over HTTPS uses port 443
+like any website, so only the raised shield refuses it, as an unlisted host.
 A private host or range is reachable in any posture once the project names
 it: in [`shield.allow`](#per-project-allow-and-break-glass-override), in one
 of your own egress sets, or in a break-glass `shield.override` (a CIDR is
@@ -54,7 +71,8 @@ allowlisted hosts.
 **Internal network exposure** (with `down --disengage`, with the shield
 disabled, or through a private `shield.allow` or `shield.override` entry).
 Containers without egress filtering can reach hosts on private networks
-(RFC 1918 ranges: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).  On a
+(RFC 1918 ranges: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`; RFC 6598,
+which carrier-grade NAT and some VPNs use: `100.64.0.0/10`).  On a
 host connected to a corporate LAN, VPN, or cloud VPC, that exposes internal
 services to the agent.  Plain `shield down` keeps the private-range
 reject in place; a `shield.allow` or `shield.override` entry opens only the
@@ -608,8 +626,8 @@ refused and decide whether it should have.  That record already exists, in
 every posture: the shield writes into the task's `audit.jsonl` one line per
 refusal, one per accept through a bypass window, and — while the shield is
 down — one per connection accepted *only because it is down*, which UP would
-refuse.  So a task running DOWN, the default, leaves a harvest as useful as
-one running UP.  `harvest` reads it back:
+refuse.  So a task running DOWN leaves a harvest as useful as one running
+UP.  `harvest` reads it back:
 
 ```bash
 terok shield harvest <project> <task>          # what can be promoted first, the floor last

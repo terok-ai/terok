@@ -60,6 +60,9 @@ git:
 #   # operator, live), mute (tasks start muted) or off (no clearance hub at all).
 #   # Refusals stay enforced either way; the audit log is then their record.
 #   # clearance: prompt
+#   # Keep the services from starting when the kernel cannot confine them to
+#   # their files (Landlock, Linux 6.2 or later).  Default: start and log it.
+#   # require_confinement: false
 
 # Clearance prompts (clearance-owned; global only).
 # clearance:

@@ -12,7 +12,8 @@ Three invocation shapes, in increasing specificity:
 Where credentials land depends on the named project's
 [`credentials_scope`][terok.lib.core.project_model.ProjectConfig.credentials_scope]:
 ``"shared"`` (default) writes to the host-wide bucket every project
-sees, ``"project"`` carves out a private vault row and agent-config
+sees, ``"shared-login"`` to that bucket and the project's own
+agent-config mount tree, ``"project"`` to a private vault row and
 mount tree keyed by the project name.  Host-wide ``terok auth`` (no
 ``--project``) always writes to the shared bucket — there's no project
 context to override it.

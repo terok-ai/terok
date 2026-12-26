@@ -25,7 +25,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -385,6 +385,25 @@ def _slugify_project_name(raw: str) -> str:
 _AGENTS_ALL = "all"
 
 
+def _load_scope_choices() -> tuple[Choice, ...]:
+    """The values of ``credentials.scope``, the recommended one first.
+
+    That is folders of the project's own, unless a login is exposed: then the
+    host-wide folder is the login, and all tasks share the one that exists.
+    """
+    from ...core.config import exposed_credential_providers
+
+    own_folders = Choice("shared-login", "Own agent folders, host-wide logins")
+    own_logins = Choice("project", "Own agent folders, own logins")
+    host_wide = Choice("shared", "Host-wide agent folders and logins")
+    first, *others = (
+        (host_wide, own_logins, own_folders)
+        if exposed_credential_providers()
+        else (own_folders, own_logins, host_wide)
+    )
+    return replace(first, label=f"{first.label} (recommended)"), *others
+
+
 def _load_agent_choices() -> tuple[Choice, ...]:
     """Return one [`Choice`][terok.lib.domain.wizards.new_project.Choice] per roster ``kind: agent`` entry.
 
@@ -479,19 +498,16 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         key="credentials_scope",
         kind="choice",
-        prompt="Authentication credentials for this project",
+        prompt="Agent folders and logins for this project",
         help=(
-            "Shared (default) reuses the host-wide credential bucket every "
-            "project sees — no separate authentication needed.  Project "
-            "creates an isolated set: agent logins, OAuth tokens, and shared "
-            "config files live under this project's own state directory and "
-            "have to be authenticated from scratch via "
-            "``terok auth --project <name>``."
+            "Tasks write to their agents' folders: settings, history, skills.  "
+            "With folders of its own, a task here cannot change what the agents "
+            "of another project read, and the host-wide logins still work.  "
+            "Own logins have to be set up with ``terok auth --project <name>``.  "
+            "An exposed login is a file in the agent's folder, so with folders of "
+            "its own the project needs one of its own."
         ),
-        choices=(
-            Choice("shared", "Use shared host-wide credentials (recommended)"),
-            Choice("project", "Create an isolated set for this project"),
-        ),
+        choices_loader=_load_scope_choices,
         required=True,
     ),
     Question(
@@ -836,12 +852,9 @@ def render_project_yaml(values: dict) -> str:
         # template's ``{% if AGENTS %}`` gate — the project then
         # inherits the global default written by ``terok agents set``.
         "AGENTS": values.get("agents", ""),
-        # Default ``"shared"`` is omitted from the rendered YAML by the
-        # template — it matches the runtime default, so writing it back
-        # would just add noise to every freshly-created project file.
-        "CREDENTIALS_SCOPE": values.get("credentials_scope", "shared"),
-        # ``"none"`` renders a commented hint instead of a ``shield:``
-        # block — an unset ``shield.sets`` grants no curated set.
+        "CREDENTIALS_SCOPE": values["credentials_scope"],
+        # ``"none"`` renders a commented hint instead of a ``sets:`` line —
+        # an unset ``shield.sets`` grants no curated set.
         "SHIELD_SETS": values["egress_sets"],
         "SHARED_DIR": values["shared_dir"],
     }

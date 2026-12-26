@@ -305,6 +305,23 @@ def test_dir_prints_agent_config_subdir(capsys: pytest.CaptureFixture[str]) -> N
     assert "mounts" in out
 
 
+def test_dir_of_a_project_with_its_own_folders(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--project`` prints the directory that project's tasks mount, ready to be filled."""
+    project = SimpleNamespace(
+        credentials_scope="shared-login",
+        credential_set="default",
+        project_mounts_dir=tmp_path / "mine" / "mounts",
+    )
+    args = argparse.Namespace(cmd="agents", agents_cmd="dir", agent=None, project="mine")
+    with patch("terok.lib.core.projects.load_project", return_value=project):
+        assert agents.dispatch(args) is True
+    printed = Path(capsys.readouterr().out.strip())
+    assert printed == project.project_mounts_dir
+    assert printed.is_dir()
+
+
 def test_dir_rejects_unknown_agent(capsys: pytest.CaptureFixture[str]) -> None:
     """An agent with no config mount exits 2 and lists the ones that have one."""
     roster = _fake_roster()

@@ -30,6 +30,8 @@ from tests.testfs import MOCK_BASE
 from tests.testnet import (
     ALLOWED_TARGET_IPS,
     ALT_HTTPS_PORT,
+    CGNAT_CIDR,
+    CGNAT_IP,
     CLOUD_METADATA_IP,
     HTTPS_PORT,
     PRIVATE_LAN_CIDR,
@@ -451,6 +453,7 @@ def _marked(allow: Sequence[str], entry: HarvestEntry, **task: object) -> str | 
         pytest.param(PRIVATE_LAN_IP, PRIVATE_LAN_IP, id="address"),
         pytest.param(f"{PRIVATE_LAN_IP}:{SSH_PORT}", PRIVATE_LAN_IP, id="address-with-its-port"),
         pytest.param(PRIVATE_LAN_CIDR, PRIVATE_LAN_IP, id="subnet"),
+        pytest.param(CGNAT_CIDR, CGNAT_IP, id="shared-address-space"),
     ],
 )
 def test_your_own_allow_marks_the_private_target_it_names(allow: str, target: str) -> None:

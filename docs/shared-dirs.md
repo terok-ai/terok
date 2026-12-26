@@ -47,8 +47,37 @@ share and treat files there as untrusted.
 
 These directories are bind-mounted into every task container so that agents and
 tools find their config on startup.  They are created automatically
-on first task launch.  The base dir defaults to
-`<sandbox_live_dir>/mounts` (override via `TEROK_SANDBOX_LIVE_DIR`).
+on first task launch.  `credentials.scope` in `project.yml` selects which
+directories the project's tasks mount and which logins they use:
+
+| `credentials.scope` | Agent directories | Logins | Used by |
+|---|---|---|---|
+| `shared-login` | the project's own, `<project dir>/mounts` | host-wide | projects from the new-project wizard |
+| `project` | the project's own, `<project dir>/mounts` | the project's own (`terok auth --project <name>`) | your choice |
+| `shared` | host-wide, `<sandbox_live_dir>/mounts` (override via `TEROK_SANDBOX_LIVE_DIR`) | host-wide | projects without the key |
+
+A task can write to these directories, and the agents of later tasks read
+settings, skills and history from them.  With directories of its own, a project
+keeps that among its own tasks.  With `shared`, it reaches the agents of every
+other `shared` project.  A sealed task gets a copy of the directories, so what
+it writes reaches no other task.
+
+To move an existing project, set `scope: shared-login`.  A container keeps the
+directories that it was created with: recreate the CLI and Toad tasks
+(`terok task restart <project> <task> --recreate`), and start new headless ones.
+The new directories start without the history, settings and skills of the
+host-wide ones.  Copy what the project needs: `terok agents dir claude --project
+<name>` prints where it goes, `terok agents dir claude` where the host-wide one
+is.  You do not have to log in again.
+
+An exposed login (`agent.<name>.expose_oauth_token`, for Claude and Codex) is a
+file in the agent directories, not in the vault.  The agent reads and renews it
+there, and the firewall allows the provider's hosts for it.
+
+- With `shared`, all tasks use the one host-wide directory and the one login in
+  it.  The wizard recommends this scope while a login is exposed.
+- A project with its own directories needs a login of its own:
+  `terok auth <name> --project <project>`.  The launch warns while it has none.
 
 > **Trust boundary:** Mount directories are intentionally separated from the
 > vault credential store (`~/.local/share/terok/vault/`) since containers have
@@ -119,29 +148,24 @@ and injects **phantom tokens** into containers.  When a container makes
 an API call, the proxy intercepts the phantom token and swaps it for the
 real credential — the actual secret never enters any container.
 
-### Per-task vs shared tokens
+### Per-task tokens
 
 | Auth method | Token scope | Notes |
 |-------------|------------|-------|
 | API key (all providers) | Per-task | Each task gets a unique phantom token.  Tokens are not auto-revoked at task end — use `terok task revoke-credentials`. |
-| OAuth (Codex, etc.) | Per-task | Same per-task lifecycle as API keys. |
-| **Claude OAuth** | **Shared** | Uses a static marker token in `.credentials.json` instead of a per-task phantom. All tasks share the same lookup key. |
+| OAuth (Claude, Codex, etc.) | Per-task | Same per-task lifecycle as API keys.  Claude and Codex read the token from their login file: each task mounts its own read-only copy. |
+| Exposed OAuth (Claude, Codex) | None | The task holds the real login; the vault takes no part.  See [above](#shared-agent-configuration-directories). |
 
-Claude OAuth is shared because Claude Code determines the subscription
-plan display ("Claude Max", "Claude Pro", etc.) by reading `accessToken`
-from `~/.claude/.credentials.json`.  If the token comes from the
-`CLAUDE_CODE_OAUTH_TOKEN` environment variable instead, Claude Code
-always shows "Claude API" regardless of subscription metadata.  The
-static marker in the file works around this limitation.
+Claude Code determines the subscription plan display ("Claude Max",
+"Claude Pro", etc.) by reading `~/.claude/.credentials.json`.  If the token
+comes from the `CLAUDE_CODE_OAUTH_TOKEN` environment variable instead, it always
+shows "Claude API" regardless of subscription metadata.  So the phantom token
+goes into the file.
 
-**Implications of shared Claude OAuth:**
-
-- The credential applies to **all tasks** in the default credential set
-  — you cannot have per-project or per-task Claude OAuth credentials.
-- The static marker token is not revoked between tasks.  The real OAuth
-  token is still protected by the proxy and refreshed automatically.
-- API key auth for Claude (`terok auth claude` → option 2) remains
-  per-task and is unaffected.
+The file in the agent directory itself holds a fixed marker in place of the
+token.  A task created by an earlier release mounts a copy with this marker.  The
+vault takes it on a Unix socket (`services.mode: socket`, the default), not over
+TCP: recreate such a task there.
 
 ## Git Identity
 

@@ -773,6 +773,25 @@ def _check_kernel_keyring_quota() -> _CheckResult:
     return (verdict.severity, label, verdict.detail)
 
 
+def _check_service_confinement() -> _CheckResult:
+    """Report whether this kernel confines each task's host services to their files.
+
+    Sandbox-side, host-level check
+    ([`make_service_confinement_check`][terok_sandbox.doctor.make_service_confinement_check]).
+    An unconfined service otherwise says so only in its container's log.
+    """
+    label = "Service confinement"
+    try:
+        from terok.lib.api.setup import make_service_confinement_check
+
+        from ...lib.core.config import make_sandbox_config
+
+        verdict = make_service_confinement_check(make_sandbox_config()).evaluate(0, "", "")
+    except Exception as exc:  # noqa: BLE001 - probe is best-effort; never crash sickbay
+        return ("warn", label, f"check failed — {exc}")
+    return (verdict.severity, label, verdict.detail)
+
+
 def _check_stray_sidecars() -> _CheckResult:
     """Sweep supervisor sidecars stranded by out-of-band container removal.
 
@@ -969,6 +988,7 @@ _GLOBAL_CHECKS = [
     ("Agent credentials", _check_agent_credentials),
     ("Recovery key acknowledged", _check_recovery_acknowledged),
     ("Kernel keyring quota", _check_kernel_keyring_quota),
+    ("Service confinement", _check_service_confinement),
     ("SSH signer", _check_ssh_signer),
     ("git http-backend", _check_git_http_backend),
     ("SELinux policy", _check_selinux_policy),

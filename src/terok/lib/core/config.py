@@ -848,9 +848,9 @@ def get_claude_expose_oauth_token() -> bool:
 
     When True (and experimental is enabled), the vault is
     bypassed for Claude entirely.  The real ``.credentials.json`` in the
-    shared mount is exposed to the container, and Claude Code manages its
-    own token refresh.  Shield must allow ``api.anthropic.com`` and
-    ``platform.claude.com``.
+    agent folder that the project mounts is exposed to the container, and
+    Claude Code manages its own token refresh.  The shield allows the hosts
+    of its provider.
 
     Global config (config.yml)::
 
@@ -928,9 +928,9 @@ def get_codex_expose_oauth_token() -> bool:
     """Return ``agent.codex.expose_oauth_token`` from global config (default False).
 
     When True (and experimental is enabled), the real Codex ``auth.json``
-    is copied into the shared mount so the in-container Codex CLI reads
-    the live OAuth token directly.  The vault is bypassed for Codex.
-    Shield must allow ``api.openai.com``.
+    is copied into the agent folder that the project mounts, so the
+    in-container Codex CLI reads the live OAuth token directly.  The vault is
+    bypassed for Codex.  The shield allows the hosts of its provider.
 
     Global config (config.yml)::
 

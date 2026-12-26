@@ -551,6 +551,7 @@ def test_touched_wizard_yaml_survives_roundtrip() -> None:
         "default_branch": "main",
         "agents": "all",
         "user_snippet": "",
+        "credentials_scope": "shared-login",
         "egress_sets": "recommended",
         "shared_dir": "yes",
     }

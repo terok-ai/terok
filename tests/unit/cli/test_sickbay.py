@@ -18,6 +18,7 @@ from terok.cli.commands.sickbay import (
     _check_kernel_keyring_quota,
     _check_recovery_acknowledged,
     _check_selinux_policy,
+    _check_service_confinement,
     _check_ssh_signer,
     _check_stray_sidecars,
     _check_task_hook,
@@ -63,6 +64,38 @@ class TestCheckKernelKeyringQuota:
         sev, _label, detail = _check_kernel_keyring_quota()
         assert sev == "warn"
         assert "check failed" in detail
+
+
+class TestCheckServiceConfinement:
+    """The sickbay row renders sandbox's verdict on the kernel's file confinement."""
+
+    def test_a_required_policy_the_kernel_lacks_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The verdict passes unchanged, from a check that knows the operator's settings."""
+        from types import SimpleNamespace
+
+        seen: list[object] = []
+
+        def _factory(cfg: object) -> object:
+            seen.append(cfg)
+            verdict = SimpleNamespace(severity="error", detail="no Landlock")
+            return SimpleNamespace(evaluate=lambda *_a: verdict)
+
+        monkeypatch.setattr("terok.lib.api.setup.make_service_confinement_check", _factory)
+        assert _check_service_confinement() == ("error", "Service confinement", "no Landlock")
+        assert hasattr(seen[0], "require_confinement")
+
+    def test_failure_degrades_to_warn(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "terok.lib.api.setup.make_service_confinement_check",
+            unittest.mock.Mock(side_effect=RuntimeError("boom")),
+        )
+        assert _check_service_confinement() == (
+            "warn",
+            "Service confinement",
+            "check failed — boom",
+        )
 
 
 class TestCheckGitHttpBackend:

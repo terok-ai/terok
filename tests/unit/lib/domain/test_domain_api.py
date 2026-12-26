@@ -324,15 +324,20 @@ class TestAuthenticate:
         assert image == "p1:l2-cli"
         mock_require.assert_called_once_with(fake_project, "claude", noun="Provider")
 
-    def test_project_scoped_with_per_project_creds_uses_project_set(self, tmp_path: Path) -> None:
-        """``credentials_scope: project`` routes to the project's vault row and mount tree."""
+    @pytest.mark.parametrize(
+        ("scope", "credential_set"), [("project", "p1"), ("shared-login", "default")]
+    )
+    def test_a_project_with_its_own_folders_captures_into_them(
+        self, tmp_path: Path, scope: str, credential_set: str
+    ) -> None:
+        """The files go to the project's mount tree, the login to the set the project uses."""
         from terok.lib import api
 
         project_root = tmp_path / "proj-root"
         project_root.mkdir()
         fake_project = MagicMock(
-            credentials_scope="project",
-            credential_set="p1",
+            credentials_scope=scope,
+            credential_set=credential_set,
             project_mounts_dir=project_root / "mounts",
         )
         with (
@@ -344,7 +349,7 @@ class TestAuthenticate:
             api.authenticate("claude", project_name="p1")
 
         assert mock_auth.call_args.kwargs["mounts_dir"] == project_root / "mounts"
-        assert mock_auth.call_args.kwargs["credential_set"] == "p1"
+        assert mock_auth.call_args.kwargs["credential_set"] == credential_set
         # The per-project mounts dir is created on demand so podman doesn't
         # have to materialise it under the container's user namespace.
         assert (project_root / "mounts").is_dir()

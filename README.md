@@ -20,9 +20,9 @@
 An open, Podman-native runtime for sandboxing AI coding agents in YOLO mode.
 
 Terok runs each agent task inside a hardened, rootless container with
-default-deny outbound networking, a credential vault that keeps real
-keys on the host, a per-task git checkpoint, and a desktop
-notification path for live allow/deny decisions.  It ships a CLI
+an egress firewall (default-deny in new projects), a credential vault
+that keeps real keys on the host, a per-task git checkpoint, and a
+desktop notification path for live allow/deny decisions.  It ships a CLI
 and a Textual TUI on top of a stack of independently-released
 Python packages.
 

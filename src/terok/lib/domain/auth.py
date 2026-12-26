@@ -100,14 +100,13 @@ def resolve_credential_routing(project_name: str | None) -> tuple[Path, str]:
 
     Host-wide auth (``project_name is None``) and ``shared``-scope projects
     land in the host-wide mount tree + the ``"default"`` vault set.  A
-    ``project``-scoped project gets its private subtree + a vault set
-    keyed by the project name.
+    ``shared-login`` project gets its private subtree + the same set, a
+    ``project``-scoped one its private subtree + a set keyed by its name.
 
-    Side effect: for a ``project``-scoped project the per-project mount
-    tree is created (mode ``0o700``) if absent — the OAuth post-capture
-    writer needs it to exist, and other users on the host must not be
-    able to enumerate the project's credential file paths.  The ``chmod``
-    is explicit because ``mkdir(mode=…)`` only applies on creation.
+    Side effect: a per-project mount tree is created (mode ``0o700``) if
+    absent — the OAuth post-capture writer needs it to exist, and other
+    users on the host must not be able to enumerate the project's
+    credential file paths.  The ``chmod`` is explicit because ``mkdir(mode=…)`` only applies on creation.
     """
     from ..core.config import sandbox_live_mounts_dir
     from ..core.projects import load_project
@@ -118,7 +117,7 @@ def resolve_credential_routing(project_name: str | None) -> tuple[Path, str]:
 
     project = load_project(project_name)
     mounts_dir = project_mounts_dir(project)
-    if project.credentials_scope == "project":
+    if project.credentials_scope != "shared":
         mounts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         mounts_dir.chmod(0o700)
     return mounts_dir, project.credential_set
@@ -190,10 +189,11 @@ def authenticate(
     Credential routing follows the named project's
     [`credentials_scope`][terok.lib.core.project_model.ProjectConfig.credentials_scope]:
     ``"shared"`` (default) writes to the host-wide bucket every project
-    sees, ``"project"`` carves out a private set under the project's name
-    and stores the agent-config files under the project's own mount
-    tree.  When *project_name* is ``None``, both default to the host-wide
-    bucket — no project context exists to override them.
+    sees, ``"project"`` carves out a private set under the project's name.
+    Both ``"project"`` and ``"shared-login"`` store the agent-config files
+    under the project's own mount tree.  When *project_name* is ``None``,
+    both default to the host-wide bucket — no project context exists to
+    override them.
 
     Providers that declare a headless device-code login (``device_auth`` in
     the roster, e.g. codex) offer it as a method in the auth flow's prompt.

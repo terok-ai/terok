@@ -810,9 +810,9 @@ terok auth codex
 
 # Project-scoped. OAuth uses and validates the project's L2 image.
 # API-key endpoint auth uses no container and needs no image.agents entry.
-# With the default credentials.scope: shared the token still lands in the
-# host-wide bucket; credentials.scope: project stores it in the project's
-# private vault bucket instead.
+# With credentials.scope: shared-login (new projects) or shared, the token
+# still lands in the host-wide bucket; credentials.scope: project stores it
+# in the project's private vault bucket instead.
 terok auth claude --project myproj
 terok auth example --project myproj
 
@@ -1200,13 +1200,28 @@ Debug mode is a **CLI-only** trigger — there is no TUI control to enable it
 terminal).  A debug-mode task is marked read-only in the TUI task list with a
 🪳 badge, and the choice is remembered across `task restart`.
 
+### Service Confinement
+
+The same service processes confine themselves to the files that they need, with
+Landlock (Linux 6.2 or later for the complete policy).  `terok sickbay` reports
+in its *Service confinement* row whether this host's kernel does that.  Where it
+does not, the services start anyway and say so in the supervisor log of the
+container.  A [`--debug`](#debug-mode) launch leaves them unconfined in every
+case.  To keep the services of other launches from starting unconfined, set this
+in `config.yml`; it applies to containers created afterwards:
+
+```yaml
+services:
+  require_confinement: true
+```
+
 ### Native Claude Agents and MCPs
 
 Sub-agents, skills, and MCP servers are managed natively by Claude — terok
 does not own a sub-agent abstraction of its own and does not inject any
-`--agents` flag. Drop your definitions into the shared Claude config mount
-(`terok agents dir claude` prints its path) and Claude discovers them on its
-own, exactly as it would outside a container:
+`--agents` flag. Drop your definitions into the Claude config mount of the
+project (`terok agents dir claude --project <name>` prints its path) and Claude
+discovers them on its own, exactly as it would outside a container:
 
 | What | Where |
 |------|-------|
