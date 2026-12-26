@@ -145,3 +145,10 @@ tui:
 #     # ~/.codex mount. This breaks terok's "no real credentials in containers"
 #     # promise and should stay behind the experimental gate indefinitely.
 #     # expose_oauth_token: false
+#   antigravity:
+#     # Offer the Google login (AI Pro/Ultra) and expose its real token in the
+#     # shared ~/.gemini mount: every agent in a task can read it. Requires
+#     # experimental. Google's terms (https://antigravity.google/terms) prohibit
+#     # using the token outside Antigravity's runtime, so there is no vaulted
+#     # variant (allow_oauth). A Gemini API key goes through the vault instead.
+#     # expose_oauth_token: false
