@@ -434,10 +434,13 @@ class TestAddScope:
         await pilot.pause()
 
     @pytest.mark.asyncio
-    async def test_scope_opens_with_a_minted_key(self, vault):
-        """The first choice mints a key, and the cursor waits on the new link."""
+    @pytest.mark.parametrize("mode", ["matrix", "list"])
+    async def test_scope_opens_with_a_minted_key(self, vault, mode):
+        """The first choice mints a key; the new link is selected, so ``p`` shows its key."""
         app = _RoutingHost()
         async with app.run_test() as pilot:
+            if mode == "list":
+                await pilot.press("m")
             await self._name_scope(app, pilot, f" {self.SCOPE} ")
             assert isinstance(app.screen, ChoiceScreen)
             await pilot.press("enter")
@@ -445,26 +448,42 @@ class TestAddScope:
             assert app.screen.query_one(Input).value == f"{self.SCOPE}-1"
             await pilot.press("enter")
             await pilot.pause()
-            matrix = app.screen.query_one(RoutingMatrix)
-            assert matrix.cursor_scope == self.SCOPE
-            assert matrix.cursor_key.label == f"{self.SCOPE}-1"
+            await pilot.pause()
+            assert (app.screen._current_scope(), app.screen._current_key_id()) == (self.SCOPE, 2)
+            if mode == "list":
+                assert app.screen.query_one(SelectionList).selected == [self.SCOPE]
         assert load_key_routing().projects == (self.SCOPE, "webapp")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("mode", ["matrix", "list"])
     async def test_scope_opens_with_a_stored_key(self, vault, mode):
         """A stored key serves the new scope and keeps its other links."""
+        mint_key("webapp", comment="second")
         app = _RoutingHost()
         async with app.run_test() as pilot:
             if mode == "list":
                 await pilot.press("m")
             await self._name_scope(app, pilot, self.SCOPE)
-            await pilot.press("down", "enter")
+            await pilot.press("down", "down", "enter")
             await pilot.pause()
-            assert isinstance(app.screen, KeyRoutingScreen)
+            await pilot.pause()
+            assert (app.screen._current_scope(), app.screen._current_key_id()) == (self.SCOPE, 2)
+        assert load_key_routing().links == {("webapp", 1), ("webapp", 2), (self.SCOPE, 2)}
+
+    @pytest.mark.asyncio
+    async def test_refused_link_leaves_the_cursor(self, vault, monkeypatch):
+        """The cursor does not move to a link that the vault did not store."""
+        mint_key(self.SCOPE, comment="other")
+        monkeypatch.setattr(
+            key_routing_screen, "link_key", mock.Mock(side_effect=RuntimeError("locked"))
+        )
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            await self._name_scope(app, pilot, "webapp")
+            await pilot.press("down", "down", "enter")
+            await pilot.pause()
             matrix = app.screen.query_one(RoutingMatrix)
             assert (matrix.cursor_scope, matrix.cursor_key.label) == (self.SCOPE, "deploy")
-        assert load_key_routing().links == {(self.SCOPE, 1), ("webapp", 1)}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("scope", ["", "  ", SCOPE])

@@ -282,11 +282,15 @@ class KeyRoutingScreen(_BaseRoutingScreen):
             routing.defaults,
         )
         if self._list_mode:
-            self._sync_list_mode(routing)
+            self.call_next(self._sync_list_mode, routing)
 
     def _show_link(self, scope: str, key_id: int) -> None:
-        """Move the matrix cursor to the link."""
+        """Point both modes at the link, unless the vault refused it."""
+        if self._routing is None or (scope, key_id) not in self._routing.links:
+            return
         self.query_one(RoutingMatrix).select(scope, key_id)
+        if self._list_mode:
+            self.call_next(self._sync_list_mode, self._routing, (scope, key_id))
 
     # ── Matrix intents ─────────────────────────────────────────────────
 
@@ -428,17 +432,26 @@ class KeyRoutingScreen(_BaseRoutingScreen):
 
     # ── List-mode rendering ────────────────────────────────────────────
 
-    def _sync_list_mode(self, routing: KeyRouting) -> None:
-        """Rebuild the key list (keeping the highlight) and the checklist."""
+    async def _sync_list_mode(
+        self, routing: KeyRouting, link: tuple[str, int] | None = None
+    ) -> None:
+        """Rebuild the key list and the checklist, and highlight *link* in them.
+
+        Without a *link*, both panes keep their highlight.  The previous rows
+        must be gone before the new highlight, which counts rows.
+        """
         key_list = self.query_one("#kr-keys", ListView)
         previous = self._highlighted_key_id()
-        key_list.clear()
-        for key in routing.keys:
-            key_list.append(_KeyItem(key.id, _key_label(key)))
+        await key_list.clear()
+        await key_list.extend(_KeyItem(key.id, _key_label(key)) for key in routing.keys)
+        scope, selected = link or (None, previous)
         if routing.keys:
-            index = next((i for i, k in enumerate(routing.keys) if k.id == previous), 0)
+            index = next((i for i, k in enumerate(routing.keys) if k.id == selected), 0)
             key_list.index = index
             self._fill_checklist(routing, routing.keys[index].id)
+        if scope is not None:
+            checklist = self.query_one("#kr-projects", SelectionList)
+            checklist.highlighted = routing.projects.index(scope)
 
     def _fill_checklist(self, routing: KeyRouting, key_id: int) -> None:
         """Show every project as a checkbox, ticked where the key is linked."""
