@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Jiri Vyskocil
 # SPDX-License-Identifier: Apache-2.0
 
-"""SSH key comments and public-key views shared by routing and setup."""
+"""SSH key comments, scope names and public-key views shared by routing and setup."""
 
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
@@ -34,7 +35,7 @@ class SshKeyCommentScreen(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         """Offer an editable comment with explicit accept and cancel shortcuts."""
         box = Input(value=self._comment, id="ssh-key-comment")
-        box.border_title = self._title
+        box.border_title = escape(self._title)
         box.border_subtitle = "Enter to save · Esc to cancel"
         yield box
 
@@ -44,6 +45,32 @@ class SshKeyCommentScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         """Dismiss without changing a key."""
+        self.dismiss(None)
+
+
+class SshScopeScreen(ModalScreen[str | None]):
+    """The name of a vault scope; Escape or a blank submission cancels."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    CSS = """
+    SshScopeScreen { align: center middle; }
+    #ssh-scope { width: 60; background: $surface; }
+    """
+
+    def compose(self) -> ComposeResult:
+        """Show the form of an application scope while the field is empty."""
+        box = Input(placeholder="@application.target", id="ssh-scope")
+        box.border_title = "Add scope"
+        box.border_subtitle = "Enter to continue · Esc to cancel"
+        yield box
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Return the name without surrounding blanks."""
+        self.dismiss(event.value.strip() or None)
+
+    def action_cancel(self) -> None:
+        """Dismiss without a scope."""
         self.dismiss(None)
 
 

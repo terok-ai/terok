@@ -573,7 +573,7 @@ Host applications can share vault keys through editable foreign scopes such as
 terok ssh link '@computeMCP' --key-id 7
 ```
 
-Populated foreign scopes appear in the same SSH routing TUI. The `%` prefix
+Foreign scopes with a key appear in the same SSH routing TUI. The `%` prefix
 remains reserved for protected sandbox infrastructure. A host service can use
 `terok ssh serve` to expose ordinary scoped SSH-agent sockets, with an explicit
 fallback scope when the primary has no assignments; removing its last assignment
@@ -585,7 +585,9 @@ could restart. Start the consuming service again after the passphrase change.
 
 In the SSH routing TUI, press **p** to show the selected public key for
 copying, **n** to mint with an editable name, and **f** to make a linked key
-the selected scope's default. The default link is marked with `*`.
+the selected scope's default. The default link is marked with `*`. Press **a**
+to add a foreign scope: enter its name, then mint its first key or link a stored
+one.
 
 ### Step 7: Create and Run a Task
 

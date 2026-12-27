@@ -163,6 +163,13 @@ class RoutingMatrix(ScrollableContainer):
 
     # ── Navigation & intents ───────────────────────────────────────────
 
+    def select(self, scope: str, key_id: int) -> None:
+        """Move the cursor to one connection, if the grid has it."""
+        rows = [key.key_id for key in self._keys]
+        if key_id in rows and scope in self._scopes:
+            self._row, self._col = rows.index(key_id), self._scopes.index(scope)
+            self._update_cursor()
+
     def action_move(self, drow: int, dcol: int) -> None:
         """Step the cursor, clamped to the grid edges."""
         self._row = _clamp(self._row + drow, len(self._keys))
