@@ -296,7 +296,7 @@ def _choose_exposed_method(provider: str) -> str:
 
 def _run_exposed_login(provider: str, project_name: str, mounts: Path, *, device: bool) -> None:
     """Run the selected vendor method directly, without a second Executor chooser."""
-    import subprocess
+    import subprocess  # nosec B404 - Executor resolves the host Podman binary; no shell
 
     with Authenticator(provider).prepare_login(
         project_name,
