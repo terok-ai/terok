@@ -22,7 +22,6 @@ from terok.lib.integrations.executor import agent_input_dir
 
 from ...core import runtime as _rt
 from ...core.config import get_public_host
-from ...core.images import project_cli_image
 from ...core.projects import load_project
 from ...core.setup import validate_host_setup
 from ...util.ansi import (
@@ -57,6 +56,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ...core.project_model import ProjectConfig
+    from .container import _LaunchImage
 
 _LOCALHOST = "127.0.0.1"
 _TOAD_PUBLIC_PORT = 8080
@@ -120,7 +120,12 @@ def task_run_toad(
 
 
 def _launch_toad(
-    project: ProjectConfig, task_id: str, unrestricted: bool | None, debug: bool
+    project: ProjectConfig,
+    task_id: str,
+    unrestricted: bool | None,
+    debug: bool,
+    *,
+    image: _LaunchImage | None = None,
 ) -> None:
     """Prepare the token and launch Toad while holding the task's launch reservation."""
     project_name = project.name
@@ -130,7 +135,7 @@ def _launch_toad(
     # One resolve per launch — vault-expensive under krun.
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
-    _preflight_launch_image(project, runtime)
+    image_id, roster = image or _preflight_launch_image(project, runtime)
 
     public = get_public_host()
     require_cleartext_opt_in(public.base, what="The task web link, token included,")
@@ -139,9 +144,9 @@ def _launch_toad(
     # New container — allocate a fresh port.
     port = assign_web_port(project.name, task_id)
 
-    agent_config_dir = _prepare_agent_config(project, project_name, task_id)
+    agent_config_dir = _prepare_agent_config(project, project_name, task_id, roster=roster)
     env, volumes, egress, broker_context = build_task_env_and_volumes(
-        project, task_id, agent_config_dir=agent_config_dir
+        project, task_id, agent_config_dir=agent_config_dir, roster=roster
     )
 
     # Environment assembly may have persisted the first gate token.
@@ -194,7 +199,7 @@ def _launch_toad(
     )
     startup_warnings = _run_container(
         cname=cname,
-        image=project_cli_image(project.name),
+        image=image_id,
         env=env,
         volumes=volumes,
         project=project,

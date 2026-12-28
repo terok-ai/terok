@@ -958,7 +958,7 @@ expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", 
 from = ["terok.lib.orchestration.task_runners"]
 
 [[interfaces]]
-expose = ["build_agent_config_stack", "resolve_agent_config", "resolve_project_instructions"]
+expose = ["build_agent_config_stack", "import_opencode_config", "resolve_agent_config", "resolve_project_instructions"]
 from = ["terok.lib.orchestration.agent_config"]
 
 [[interfaces]]

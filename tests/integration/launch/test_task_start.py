@@ -26,7 +26,7 @@ from tests.testfs import CURRENT_CONTAINER_PROTOCOL
 from tests.testnet import EXAMPLE_UPSTREAM_URL, LOCALHOST
 
 from ..conftest import _reset_layered_config_caches
-from ..helpers import TerokIntegrationEnv, write_fake_podman
+from ..helpers import FAKE_PODMAN_IMAGE_ID, TerokIntegrationEnv, write_fake_podman
 
 pytestmark = pytest.mark.needs_host_features
 
@@ -138,7 +138,8 @@ class TestLaunchWorkflows:
         assert state["containers"][cli_container]["status"] == "running"
         assert state["containers"][cli_container]["marker"] == "__CLI_READY__"
         assert "--name" in args and args[args.index("--name") + 1] == cli_container
-        assert f"{PROJECT_NAME}:l2-cli" in args
+        assert ["image", "inspect", "--", f"{PROJECT_NAME}:l2-cli"] in state["commands"]
+        assert FAKE_PODMAN_IMAGE_ID in args
         assert f"TEROK_CONTAINER_PROTOCOL={CURRENT_CONTAINER_PROTOCOL}" in _env_entries(args)
         assert "-p" not in args
         assert meta["mode"] == "cli"
@@ -171,7 +172,8 @@ class TestLaunchWorkflows:
         assert "Toad is serving." in result.stdout
         assert state["containers"][toad_container]["marker"] == "TEROK_READY"
         assert args[args.index("-p") + 1] == f"{LOCALHOST}:{web_port}:{TOAD_PORT}"
-        assert f"{PROJECT_NAME}:l2-cli" in args
+        assert ["image", "inspect", "--", f"{PROJECT_NAME}:l2-cli"] in state["commands"]
+        assert FAKE_PODMAN_IMAGE_ID in args
         # terok-toad-entry (in-container supervisor) starts Caddy + toad;
         # terok only forwards the public URL now.
         assert "terok-toad-entry" in args[-1]

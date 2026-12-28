@@ -927,6 +927,26 @@ class TestAuthScreenOptions:
         screen.action_cancel()
         screen.dismiss.assert_called_once_with(None)
 
+    def test_opencode_config_retry_returns_the_active_storage_path(self, tmp_path: Path) -> None:
+        """A failed import leaves the dialog open; the importer chooses the destination."""
+        screens, _ = import_screens()
+        screen = screens.OpenCodeConfigScreen()
+        source = tmp_path / "config.json"
+        dest = tmp_path / "current" / "opencode.json"
+        screen.query_one = mock.Mock(return_value=SimpleNamespace(value=str(source)))
+        screen.notify = mock.Mock()
+        screen.dismiss = mock.Mock()
+        with mock.patch(
+            "terok.lib.api.agents.import_opencode_config",
+            side_effect=[ValueError("Invalid config"), dest],
+        ) as importer:
+            screen._submit()
+            screen.notify.assert_called_once_with("Invalid config")
+            screen.dismiss.assert_not_called()
+            screen._submit()
+        importer.assert_called_with(source)
+        screen.dismiss.assert_called_once_with(str(dest))
+
 
 class TestProjectConfigEditors:
     """The project screen reaches the project.yml and Docker snippet editors."""
@@ -1220,6 +1240,19 @@ class TestActionDispatch:
         instance = mock.Mock(spec=app_class)
         run(app_class.action_follow_logs_from_main(instance))
         instance._action_follow_logs.assert_called_once()
+
+    def test_agent_refresh_starts_the_worker_without_auto_approval(self) -> None:
+        """A new shared layout is informational, not permission to accept other prompts."""
+        _, app_class = import_app()
+        instance = mock.Mock(spec=app_class, current_project_name="proj")
+        instance.push_screen = mock.Mock()
+        run(app_class._action_build_agents(instance))
+        instance.push_screen.assert_not_called()
+        instance._run_console_action.assert_called_once_with(
+            "terok.tui.worker_actions:build_agents",
+            "proj",
+            title=mock.ANY,
+        )
 
 
 class TestSSHKeyRegistration:

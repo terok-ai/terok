@@ -21,8 +21,8 @@ local LLM via OpenCode; Tier-3: Copilot.
 |-------|----------|---------|-------------|-------------|----------------------|
 | Claude | `--dangerously-skip-permissions` | — | `permissions.defaultMode: bypassPermissions` in settings.json | `claude-agent-acp` (npm) | `/etc/claude-code/managed-settings.json` |
 | Vibe | `--agent auto-approve` | `VIBE_BYPASS_TOOL_PERMISSIONS=true` | `bypass_tool_permissions = true` in TOML | `vibe-acp` (bundled) | `VIBE_BYPASS_TOOL_PERMISSIONS` env var |
-| Blablador | (inherits OpenCode) | `OPENCODE_PERMISSION='{"*":"allow"}'` | `"permission": {"*":"allow"}` in opencode.json | needs wrapper (#410) | `OPENCODE_PERMISSION` env var |
-| OpenCode | — | `OPENCODE_PERMISSION='{"*":"allow"}'` | `"permission": {"*":"allow"}` in opencode.json | `opencode acp` (native) | `OPENCODE_PERMISSION` env var |
+| Blablador | (inherits OpenCode) | `OPENCODE_CONFIG_CONTENT` | `"permission": {"*":"allow"}` in opencode.json | `blablador-acp` | inline config |
+| OpenCode | — | `OPENCODE_CONFIG_CONTENT` | `"permission": {"*":"allow"}` in opencode.json | `opencode acp` (native) | inline config |
 | Codex | `--yolo` | — | `approval_policy` + `sandbox_mode` in `~/.codex/config.toml` | `codex-acp` (npm) | `--yolo` CLI flag (no env var or managed config) |
 | Copilot | `--yolo` / `--allow-all` | `COPILOT_ALLOW_ALL=true` | — (unstable) | `copilot --acp` (native) | `COPILOT_ALLOW_ALL` env var |
 
@@ -42,8 +42,8 @@ Every agent except Codex has a mechanism that is (a) per-container and
 |-------|------------------------|------------------------|
 | Claude | `/etc/claude-code/managed-settings.json` | `~/.claude/` is shared; managed settings have highest precedence |
 | Vibe | `VIBE_BYPASS_TOOL_PERMISSIONS=true` env var | pydantic-settings: env var overrides all config layers; the older `VIBE_AUTO_APPROVE` matched no config field and was silently ignored |
-| OpenCode | `OPENCODE_PERMISSION` env var | merged on top of all config layers |
-| Blablador | `OPENCODE_PERMISSION` env var | inherits OpenCode's mechanism |
+| OpenCode | `OPENCODE_CONFIG_CONTENT` | avoids writing task permissions to shared settings |
+| Blablador | `OPENCODE_CONFIG_CONTENT` | inherits OpenCode's mechanism |
 | Copilot | `COPILOT_ALLOW_ALL=true` env var | env for `--allow-all-tools` (tools only, not paths/URLs) |
 | Codex | `--yolo` CLI flag (wrapper only) | no env var, no managed config in v0.114.0; only CLI flags work |
 
@@ -87,11 +87,10 @@ The env var is the reliable cross-path mechanism.
 
 ### OpenCode / Blablador
 
-`OPENCODE_PERMISSION` is merged on top of all config layers. No CLI flag for
-permissions. `opencode run` auto-allows most operations by default (only
-`doom_loop` and `external_directory` default to `ask`). Blablador uses a
-separate config path (`OPENCODE_CONFIG`); for ACP, a `blablador-acp` wrapper
-is needed (#410).
+OpenCode 2 reads `OPENCODE_CONFIG_CONTENT='{"permission":{"*":"allow"}}'`
+in unrestricted tasks. Terok also sets `OPENCODE_PERMISSION` for older images.
+Blablador uses a task-local provider config (`OPENCODE_CONFIG`) in OpenCode 2,
+including on the `blablador-acp` path.
 
 ### Codex
 

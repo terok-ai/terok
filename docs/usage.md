@@ -461,6 +461,27 @@ Build modes:
 - **`--full-rebuild`**: Rebuilds L0+L1+L2 with `--no-cache --pull=always`. Use when the base image or system packages need updating.
 - **`--agents <list>|all`**: One-shot override of the agent selection for this build. Does not modify `project.yml`.
 
+### OpenCode 2 and versioned shared mounts
+
+If you [select which agents to install](#choosing-which-agents-to-bake-in),
+include `opencode` or a provider that pulls it in. Then run
+`terok project build myproj --refresh-agents` to install OpenCode 2.
+Blablador and other OpenCode providers switch with it. The build reports
+which agents use [versioned shared mounts](shared-dirs.md#storage-generations)
+without asking for confirmation.
+
+New images use separate `.g1` directories for OpenCode settings, history and
+state. This is a layout choice, not a change to the required config syntax.
+To reuse your settings, [import your existing opencode.json](#opencode-config-import).
+Terok does not move or copy old data. Vault credentials stay in place.
+
+Running tasks and ordinary restarts of retained containers keep their mounts.
+**Recreating** a task uses the project's current image and its mount layout.
+
+Start OpenCode once before launching several clients against a completely
+empty store. If two clients race to create the database, retry the failed
+launch after the other client has started.
+
 ### Choosing which agents to bake in
 
 The L1 (agent) image can be built with a subset of the roster instead of "everything". The selection flows from (narrowest wins):
@@ -1142,7 +1163,7 @@ unrestricted (`true`).
 | codex | `--yolo` (injected by the shell wrapper) | Sandboxed with approval prompts |
 | copilot | `COPILOT_ALLOW_ALL=true` | Tool confirmation prompts |
 | vibe | `VIBE_BYPASS_TOOL_PERMISSIONS=true` | Approval prompts |
-| opencode / blablador | `OPENCODE_PERMISSION='{"*":"allow"}'` | Default permission policy |
+| opencode / blablador | `OPENCODE_CONFIG_CONTENT='{"permission":{"*":"allow"}}'` (also `OPENCODE_PERMISSION` for v1) | Default permission policy |
 
 #### Checking the current mode
 
@@ -1495,7 +1516,8 @@ terok project derive myproj myproj-v2
 
 ### OpenCode Config Import
 
-Import an OpenCode config file into the shared mount:
+Import an OpenCode config file into the **current shared** OpenCode 2 mount.
+This does not update project-private mounts or the configuration of older images:
 
 ```bash
 terok config import-opencode /path/to/opencode.json

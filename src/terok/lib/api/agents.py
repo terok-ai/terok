@@ -70,6 +70,7 @@ if TYPE_CHECKING:
         write_initial_prompt as write_initial_prompt,
     )
     from terok.lib.orchestration.agent_config import (
+        import_opencode_config as import_opencode_config,
         resolve_agent_config as resolve_agent_config,
     )
     from terok.lib.orchestration.image import (
@@ -106,6 +107,7 @@ _LAZY: dict[str, str] = {
     "find_host_auth_image": "terok.lib.domain.auth",
     "generate_dockerfiles": "terok.lib.orchestration.image",
     "get_agent": "terok.lib.integrations.executor",
+    "import_opencode_config": "terok.lib.orchestration.agent_config",
     "global_instructions_path": "terok.lib.core.instructions",
     "inherits_instructions": "terok.lib.core.instructions",
     "load_auth_providers": "terok.lib.integrations.executor",
@@ -142,6 +144,7 @@ __all__ = [
     "get_agent",
     "write_initial_prompt",
     "global_instructions_path",
+    "import_opencode_config",
     "inherits_instructions",
     "load_auth_providers",
     "providers_config_dir",

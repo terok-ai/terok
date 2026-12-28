@@ -37,10 +37,11 @@ from ..environment import confirm_leaked_credentials
 from ..hooks import run_hook
 from ..ports import assign_web_port, release_web_port
 from ..tasks import container_name, load_task_meta
-from .cli import task_run_cli
+from .cli import _launch_cli, task_run_cli
 from .container import (
     StartFailed,
     _assert_running,
+    _launch_lock,
     _podman_start,
     _preflight_launch_image,
     _print_login_instructions,
@@ -50,12 +51,13 @@ from .container import (
     _sandbox,
 )
 from .shield import _apply_shield_policy, _refresh_shield_tiers
-from .toad import _rehydrate_toad_token, _toad_browser_url, task_run_toad
+from .toad import _launch_toad, _rehydrate_toad_token, _toad_browser_url, task_run_toad
 
 if TYPE_CHECKING:
     from terok.lib.integrations.sandbox import Container, ContainerInspection, ContainerRuntime
 
     from ...core.project_model import ProjectConfig
+    from .container import _LaunchImage
 
 _WORKSPACE_MOUNT = "/workspace"
 
@@ -163,7 +165,7 @@ def _make_running(
             _require_retained_publication_allowed(task_id, meta)
         _preflight_retained_desktop(project, cname)
     else:
-        _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
+        image = _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
 
     if container_state is not None:
         _validate_restart_preconditions(project, task_id, mode, meta, cname)
@@ -188,19 +190,21 @@ def _make_running(
             return
         except StartFailed as exc:
             reason = exc
-            _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
+            image = _preflight_recreation(project, task_id, mode, reason, allow_recreation, runtime)
 
-    _recreate_in_place(
-        project,
-        task_id,
-        mode,
-        cname,
-        meta,
-        meta_path,
-        reason,
-        expected_id=inspection.id if inspection else None,
-        unrestricted=unrestricted,
-    )
+    with _launch_lock(project, task_id):
+        _recreate_in_place(
+            project,
+            task_id,
+            mode,
+            cname,
+            meta,
+            meta_path,
+            reason,
+            image=image,
+            expected_id=inspection.id if inspection else None,
+            unrestricted=unrestricted,
+        )
 
 
 def _preflight_recreation(
@@ -210,7 +214,7 @@ def _preflight_recreation(
     reason: str | StartFailed,
     allowed: bool,
     runtime: ContainerRuntime,
-) -> None:
+) -> _LaunchImage:
     """Refuse before teardown unless replacement is both authorized and possible."""
     if mode == "run":
         raise SystemExit(
@@ -224,7 +228,10 @@ def _preflight_recreation(
             "Recreation keeps the host workspace but discards container-only changes.\n"
             f"To replace the container: terok task restart {project.name} {task_id} --recreate"
         )
-    _preflight_launch_image(project, runtime)
+    image = _preflight_launch_image(project, runtime)
+    if not get_vault_bypass():
+        confirm_leaked_credentials(project, image.roster)
+    return image
 
 
 def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
@@ -578,22 +585,18 @@ def _recreate_in_place(
     meta_path: Path,
     reason: str | StartFailed,
     *,
+    image: _LaunchImage,
     expected_id: str | None,
     unrestricted: bool | None = None,
 ) -> None:
     """Tear the old container down and relaunch the task into the same name.
 
-    The launch path re-reads configuration and retains per-task choices.
+    Keep the confirmed image and roster even if the project tag moved during the prompt.
     Only the original seed grant, never recreation, can request a checkout.
     """
-    # The relaunch applies the cleartext policy and asks about leaked
-    # credentials; both happen here first, so a refusal cannot leave the
-    # task with its container already gone.
+    # Apply the relaunch's cleartext policy before removing the old container.
     if mode == "toad":
         require_cleartext_opt_in(get_public_host().base, what="The task web link, token included,")
-    if not get_vault_bypass():
-        confirm_leaked_credentials(project)
-
     runtime = _rt.resolve_runtime(project)
     inspection = _inspect_container(runtime.container(cname))
     # A name may have been reused while the operator answered a prompt.
@@ -635,10 +638,8 @@ def _recreate_in_place(
     # Strict ``is True``: this drives real hardening on the new container, so a
     # malformed/legacy persisted value must fail closed (fully hardened).
     debug = meta.get("debug") is True
-    if mode == "cli":
-        task_run_cli(project.name, task_id, unrestricted=unrestricted, debug=debug)
-    else:  # toad — the refusal above keeps mode binary here
-        task_run_toad(project.name, task_id, unrestricted=unrestricted, debug=debug)
+    launch = _launch_cli if mode == "cli" else _launch_toad
+    launch(project, task_id, unrestricted=unrestricted, debug=debug, image=image)
 
 
 __all__ = [

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pwd
@@ -25,6 +26,7 @@ PROJECT_FILENAME = "project.yml"
 WORKSPACE_DIRNAME = "workspace-dangerous"
 PODMAN_BASE_IMAGE = "docker.io/library/alpine:latest"
 PODMAN_TEST_IMAGE = "terok-itest:latest"
+FAKE_PODMAN_IMAGE_ID = "sha256:" + hashlib.sha256(b"fake-podman-image").hexdigest()
 PODMAN_CONTAINER_PREFIX = "terok-itest"
 PODMAN_SLEEP_COMMAND = ("sleep", "300")
 SHIELD_STATE_DIR_ANNOTATION = "terok.shield.state_dir"
@@ -390,7 +392,7 @@ def write_fake_podman(bin_dir: Path, state_path: Path) -> Path:
             from pathlib import Path
 
             state_path = Path({str(state_path)!r})
-            image_id = "sha256:" + hashlib.sha256(b"fake-podman-image").hexdigest()
+            image_id = {FAKE_PODMAN_IMAGE_ID!r}
 
             def container_id(name: str) -> str:
                 return hashlib.sha256(name.encode()).hexdigest()

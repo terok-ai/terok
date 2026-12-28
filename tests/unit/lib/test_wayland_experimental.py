@@ -76,7 +76,9 @@ def test_new_launch_refuses_before_allocating_runner(mode: WaylandMode, tmp_path
 @pytest.fixture
 def retained_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleNamespace]:
     """Retain a valid task while mocking host mutations and the parsed sidecar."""
-    project = SimpleNamespace(name="wayland", wayland=WaylandMode.NONE, tasks_root=tmp_path)
+    project = SimpleNamespace(
+        name="wayland", wayland=WaylandMode.NONE, tasks_root=tmp_path, credentials_scope="shared"
+    )
     meta = {"mode": "cli", "web_bind": "127.0.0.1"}
     sidecar = SimpleNamespace(wayland=SimpleNamespace(mode=WaylandMode.NONE))
     sidecar_path = tmp_path / "sidecar.json"
@@ -84,6 +86,7 @@ def retained_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleNam
     mock_runtime.container.return_value.state = "exited"
     with (
         patch.object(restart, "load_project", return_value=project),
+        patch("terok.lib.orchestration.environment.load_project", return_value=project),
         patch.object(restart, "load_task_meta", return_value=(meta, tmp_path / "dossier.json")),
         patch.object(restart, "_sandbox") as sandbox,
         patch.object(restart, "make_sandbox_config") as sandbox_config,
@@ -94,6 +97,7 @@ def retained_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleNam
         patch.object(restart, "_refresh_clearance_mode"),
         patch.object(restart, "_stop_running_container") as stop,
         patch.object(restart, "_start_and_report_restart") as start,
+        patch.object(restart, "_launch_lock"),
         patch.object(restart, "_recreate_in_place") as recreate,
     ):
         sandbox_config.return_value.sidecar_path.return_value = sidecar_path

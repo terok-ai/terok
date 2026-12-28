@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from terok_util import write_untrusted_text
 
 from tests.testcli import run_cli
 
@@ -119,12 +121,9 @@ def patch_config_command(layout: SimpleNamespace) -> Iterator[None]:
 
 
 def run_import(file_path: Path, envs_root: Path) -> None:
-    """Invoke ``terok config import-opencode`` through a temporary config file."""
-    config_file = envs_root.parent / "config.yml"
-    config_file.write_text(f"credentials:\n  dir: {envs_root}\n", encoding="utf-8")
-    with patch.dict(
-        os.environ,
-        {"TEROK_CONFIG_FILE": str(config_file), "TEROK_VAULT_DIR": str(envs_root)},
+    """Import into a temporary live mounts tree, separate from the vault."""
+    with patch(
+        "terok.lib.orchestration.agent_config.sandbox_live_mounts_dir", return_value=envs_root
     ):
         run_cli("config", "import-opencode", str(file_path))
 
@@ -163,10 +162,29 @@ def test_import_valid_json_copies_file(tmp_path: Path, capsys: pytest.CaptureFix
 
     run_import(source, envs_root)
 
-    dest = envs_root / "_opencode-config" / "opencode.json"
+    dest = envs_root / "_opencode-config.g1" / "opencode.json"
+    assert not (envs_root / "_opencode-config").exists()
     assert dest.is_file()
     assert json.loads(dest.read_text(encoding="utf-8"))["model"] == "test/model"
     assert "Imported" in capsys.readouterr().out
+
+
+def test_import_excludes_startup_config_writer(tmp_path: Path) -> None:
+    """Task startup must not overwrite an import with a stale instructions update."""
+    source = tmp_path / "source.json"
+    source.write_text("{}", encoding="utf-8")
+    envs = tmp_path / "envs"
+    lock = envs / "_opencode-config.g1" / "opencode.json.lock"
+    lock.parent.mkdir(parents=True)
+
+    def write_while_locked(dest: Path, content: str) -> None:
+        with lock.open("a") as startup, pytest.raises(BlockingIOError):
+            fcntl.flock(startup, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        write_untrusted_text(dest, content)
+
+    with patch("terok.lib.orchestration.agent_config.write_untrusted_text", write_while_locked):
+        run_import(source, envs)
+    assert (lock.parent / "opencode.json").read_text(encoding="utf-8") == "{}"
 
 
 @pytest.mark.parametrize(
