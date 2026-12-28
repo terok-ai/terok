@@ -652,10 +652,16 @@ class TestTask:
             mock_runtime.container.return_value.state = "exited"
             with (
                 unittest.mock.patch.object(restart, "_sandbox"),
-                unittest.mock.patch.object(restart, "task_run_cli") as launch,
+                unittest.mock.patch.object(restart, "_launch_cli") as launch,
             ):
                 restart.task_restart(project_name, task_id, fresh=True)
-            launch.assert_called_once_with(project_name, task_id, unrestricted=False, debug=False)
+            launch.assert_called_once_with(
+                load_project(project_name),
+                task_id,
+                unrestricted=False,
+                debug=False,
+                image=unittest.mock.ANY,
+            )
 
     @pytest.mark.parametrize("competing", [task_run_cli, task_run_toad])
     def test_toad_launch_excludes_competing_launches(self, mock_runtime, competing) -> None:

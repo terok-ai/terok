@@ -40,6 +40,7 @@ from .shield import _apply_shield_policy
 
 if TYPE_CHECKING:
     from ...core.project_model import ProjectConfig
+    from .container import _LaunchImage
 
 
 def task_run_cli(
@@ -59,7 +60,12 @@ def task_run_cli(
 
 
 def _launch_cli(
-    project: ProjectConfig, task_id: str, unrestricted: bool | None, debug: bool
+    project: ProjectConfig,
+    task_id: str,
+    unrestricted: bool | None,
+    debug: bool,
+    *,
+    image: _LaunchImage | None = None,
 ) -> None:
     """Prepare and start a CLI container while holding the task's launch reservation."""
     project_name = project.name
@@ -70,7 +76,7 @@ def _launch_cli(
     # One resolve per launch — vault-expensive under krun.
     runtime = _rt.resolve_runtime(project)
     _refuse_existing_container(runtime, project.name, cname, task_id)
-    image_id, roster = _preflight_launch_image(project, runtime)
+    image_id, roster = image or _preflight_launch_image(project, runtime)
 
     # Resolve layered agent config (global → project → CLI overrides)
     agent_config_dir = _prepare_agent_config(project, project_name, task_id, roster=roster)

@@ -19,7 +19,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from terok_util import SetupRequiredError, open_untrusted_directory
 
@@ -211,14 +211,19 @@ def _launch_lock(project: ProjectConfig, task_id: str) -> Iterator[None]:
         yield
 
 
-def _preflight_launch_image(
-    project: ProjectConfig, runtime: ContainerRuntime
-) -> tuple[str, AgentRoster]:
+class _LaunchImage(NamedTuple):
+    """The immutable image ID and the agent storage layout read from that image."""
+
+    id: str
+    roster: AgentRoster
+
+
+def _preflight_launch_image(project: ProjectConfig, runtime: ContainerRuntime) -> _LaunchImage:
     """Validate before teardown and select storage and launch by the same immutable image."""
     _require_wayland_experimental(project.wayland)
     try:
         image = require_image_input_protocol(runtime.image(project_cli_image(project.name)))
-        return image.id, AgentRoster.load().for_image(image.labels)
+        return _LaunchImage(image.id, AgentRoster.load().for_image(image.labels))
     except InputProtocolMismatch as exc:
         raise SystemExit(_protocol_remedy(project.name, exc)) from exc
     except (RuntimeError, ValueError) as exc:

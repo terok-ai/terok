@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 from terok_sandbox import ContainerInspection, ImageInspection, PodmanRuntime
@@ -382,13 +382,15 @@ def test_task_restart_missing_container_recreates_in_place() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
         sandbox.return_value.rm.assert_not_called()  # nothing to remove
-        run_cli.assert_called_once_with(project_name, task_id, unrestricted=False, debug=False)
+        run_cli.assert_called_once_with(
+            load_project(project_name), task_id, unrestricted=False, debug=False, image=ANY
+        )
 
 
 def test_task_restart_recreate_preserves_debug_from_meta() -> None:
@@ -403,11 +405,13 @@ def test_task_restart_recreate_preserves_debug_from_meta() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
-        run_cli.assert_called_once_with(project_name, task_id, unrestricted=None, debug=True)
+        run_cli.assert_called_once_with(
+            load_project(project_name), task_id, unrestricted=None, debug=True, image=ANY
+        )
 
 
 def test_task_restart_recreate_debug_fails_closed_on_malformed_meta() -> None:
@@ -422,11 +426,13 @@ def test_task_restart_recreate_debug_fails_closed_on_malformed_meta() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
-        run_cli.assert_called_once_with(project_name, task_id, unrestricted=None, debug=False)
+        run_cli.assert_called_once_with(
+            load_project(project_name), task_id, unrestricted=None, debug=False, image=ANY
+        )
 
 
 def test_task_restart_recreate_asks_about_leaked_credentials_before_the_teardown() -> None:
@@ -444,13 +450,50 @@ def test_task_restart_recreate_asks_about_leaked_credentials_before_the_teardown
                 side_effect=SystemExit("Launch stopped"),
             ),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
             pytest.raises(SystemExit, match="Launch stopped"),
         ):
             task_restart(project_name, task_id, fresh=True)
 
         sandbox.return_value.rm.assert_not_called()
         run_cli.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["cli", "toad"])
+def test_recreation_keeps_the_image_confirmed_before_a_retag(mode: str, tmp_path: Path) -> None:
+    """A concurrent rebuild during confirmation must not change the launch or its storage."""
+    project_name = "proj_restart_retag"
+    runners = "terok.lib.orchestration.task_runners"
+    with project_env(project_config(project_name), project_name=project_name) as ctx:
+        task_id = create_task_with_mode(ctx, project_name, mode=mode)
+        if mode == "toad":
+            update_task_meta(ctx, project_name, task_id, web_token="tok")
+        retained = _mock_container(state="exited")
+        runtime = _mock_runtime(retained, image_id="confirmed")
+
+        def retag(*_args: object) -> None:
+            """The project tag now points at an image with an unsupported protocol."""
+            runtime.image.return_value = _mock_image("replacement")
+            runtime.image.return_value.labels.return_value = {}
+
+        with (
+            mock_git_config(),
+            patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime),
+            patch(f"{runners}.restart.confirm_leaked_credentials", side_effect=retag) as confirm,
+            patch(f"{runners}.restart._sandbox") as sandbox,
+            patch(f"{runners}.{mode}._prepare_agent_config", return_value=tmp_path / "config"),
+            patch(
+                f"{runners}.{mode}.build_task_env_and_volumes", return_value=({}, [], None, None)
+            ) as build,
+            patch(f"{runners}.{mode}._run_container", side_effect=SystemExit("launched")) as run,
+            pytest.raises(SystemExit, match="launched"),
+        ):
+            sandbox.return_value.rm.side_effect = lambda _: setattr(retained, "state", None)
+            task_restart(project_name, task_id, fresh=True)
+
+        sandbox.return_value.rm.assert_called_once_with([retained.id])
+        assert run.call_args.kwargs["image"] == "confirmed"
+        assert build.call_args.kwargs["roster"] is confirm.call_args.args[1]
 
 
 def test_task_restart_refuses_before_stopping_a_toad_published_beyond_loopback(
@@ -532,7 +575,7 @@ def test_task_restart_recreate_checks_the_public_host_before_removing_a_toad_con
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._validate_restart_preconditions"),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_toad") as run_toad,
+            patch("terok.lib.orchestration.task_runners.restart._launch_toad") as run_toad,
             pytest.raises(SystemExit, match="TEROK_ALLOW_CLEARTEXT"),
         ):
             task_restart(project_name, task_id, fresh=True)
@@ -558,7 +601,7 @@ def test_task_restart_recreate_skips_the_credential_question_under_vault_bypass(
                 "terok.lib.orchestration.task_runners.restart.confirm_leaked_credentials"
             ) as confirm,
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli"),
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli"),
         ):
             capture_stdout(task_restart, project_name, task_id, fresh=True)
 
@@ -580,13 +623,15 @@ def test_task_restart_missing_toad_container_recreates_via_toad_runner() -> None
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
             patch("terok.lib.orchestration.task_runners.restart.assign_web_port"),
-            patch("terok.lib.orchestration.task_runners.restart.task_run_toad") as run_toad,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_toad") as run_toad,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
         assert "Recreating" in output
-        run_toad.assert_called_once_with(project_name, task_id, unrestricted=None, debug=False)
+        run_toad.assert_called_once_with(
+            load_project(project_name), task_id, unrestricted=None, debug=False, image=ANY
+        )
         run_cli.assert_not_called()
 
 
@@ -629,7 +674,7 @@ def test_task_restart_fresh_skips_resume_and_recreates() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, fresh=True)
 
@@ -664,7 +709,7 @@ def test_task_restart_fresh_survives_wedged_stop() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, fresh=True)
 
@@ -695,7 +740,7 @@ def test_task_restart_image_drift_warns_and_resumes() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id)
 
@@ -725,7 +770,7 @@ def test_task_restart_recreate_on_image_drift_upgrades() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, fresh=True)
 
@@ -797,7 +842,7 @@ def test_task_restart_start_failure_falls_back_to_recreate() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox") as sandbox,
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
         ):
             output = capture_stdout(task_restart, project_name, task_id, recreate_if_needed=True)
 
@@ -946,7 +991,7 @@ def test_task_restart_fresh_ignores_stale_bundle() -> None:
             mock_git_config(),
             patch("terok.lib.core.runtime.resolve_runtime", return_value=runtime_mock),
             patch("terok.lib.orchestration.task_runners.restart._sandbox"),
-            patch("terok.lib.orchestration.task_runners.restart.task_run_cli") as run_cli,
+            patch("terok.lib.orchestration.task_runners.restart._launch_cli") as run_cli,
             patch(
                 "terok.lib.orchestration.task_runners.restart.resolve_container_shield_version",
                 return_value=1,

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -47,8 +47,9 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "confirm_leaked_credentials"),
         patch.object(restart, "run_hook"),
         patch.object(restart, "_sandbox") as sandbox,
-        patch.object(restart, "task_run_cli") as cli,
-        patch.object(restart, "task_run_toad") as toad,
+        patch.object(restart, "_launch_lock"),
+        patch.object(restart, "_launch_cli") as cli,
+        patch.object(restart, "_launch_toad") as toad,
     ):
         image_protocol.return_value.labels = {}
         yield SimpleNamespace(
@@ -153,7 +154,7 @@ def test_recreation_warns_about_unverified_workspace_backing(
     task.image_protocol.assert_called_once()
     task.container.stop.assert_called_once_with(timeout=0)
     task.sandbox.rm.assert_called_once_with([task.container.id])
-    task.cli.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
+    task.cli.assert_called_once_with(task.project, "1", unrestricted=False, debug=True, image=ANY)
     task.toad.assert_not_called()
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning
@@ -395,7 +396,7 @@ def test_retained_sealed_workspace_recreates_with_warning(
     task.sandbox.rm.assert_called_once_with([task.container.id])
     runner = task.cli if mode == "cli" else task.toad
     other = task.toad if mode == "cli" else task.cli
-    runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
+    runner.assert_called_once_with(task.project, "1", unrestricted=False, debug=True, image=ANY)
     other.assert_not_called()
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning
@@ -425,7 +426,7 @@ def test_failed_resume_recreates_sealed_workspace_with_warning(
     task.sandbox.rm.assert_not_called()
     runner = task.cli if mode == "cli" else task.toad
     other = task.toad if mode == "cli" else task.cli
-    runner.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
+    runner.assert_called_once_with(task.project, "1", unrestricted=False, debug=True, image=ANY)
     other.assert_not_called()
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning
@@ -560,7 +561,7 @@ def test_recreation_warns_from_final_workspace_snapshot(
 
     task.container.stop.assert_called_once_with(timeout=0)
     task.sandbox.rm.assert_called_once_with([task.container.id])
-    task.cli.assert_called_once_with(task.project.name, "1", unrestricted=False, debug=True)
+    task.cli.assert_called_once_with(task.project, "1", unrestricted=False, debug=True, image=ANY)
     task.toad.assert_not_called()
     warning = capsys.readouterr().err
     assert "container-only workspace changes" in warning

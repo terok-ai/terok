@@ -97,6 +97,7 @@ def retained_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleNam
         patch.object(restart, "_refresh_clearance_mode"),
         patch.object(restart, "_stop_running_container") as stop,
         patch.object(restart, "_start_and_report_restart") as start,
+        patch.object(restart, "_launch_lock"),
         patch.object(restart, "_recreate_in_place") as recreate,
     ):
         sandbox_config.return_value.sidecar_path.return_value = sidecar_path
