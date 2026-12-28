@@ -14,6 +14,7 @@ concerns (gate server, vault with OAuth/socket/SSH support).
 from __future__ import annotations
 
 import logging
+import shlex
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,18 +58,28 @@ is always ``http://localhost:9418/<repo>``.
 def project_mounts_dir(project: ProjectConfig) -> Path:
     """Return the effective agent-config mount tree for *project*.
 
-    ``credentials_scope == "project"`` carves out a private subtree under
-    the project's root; the default ``"shared"`` returns the host-wide
-    [`sandbox_live_mounts_dir`][terok.lib.core.config.sandbox_live_mounts_dir]
-    every project sees.  Pure orchestration helper so the value object
-    stays free of the global config dependency.
+    ``credentials_scope: shared`` means the host-wide
+    [`sandbox_live_mounts_dir`][terok.lib.core.config.sandbox_live_mounts_dir];
+    any other scope a private subtree under the project's root.  Pure
+    orchestration helper so the value object stays free of the global
+    config dependency.
     """
-    if project.credentials_scope == "project":
-        return project.project_mounts_dir
-    return sandbox_live_mounts_dir()
+    if project.credentials_scope == "shared":
+        return sandbox_live_mounts_dir()
+    return project.project_mounts_dir
 
 
-def _check_project_credentials_present(project: ProjectConfig) -> None:
+def exposed_logins(mounts_dir: Path, roster: AgentRoster | None = None) -> frozenset[str]:
+    """Which exposed providers have a real login file in these agent folders?"""
+    from terok.lib.integrations.executor import scan_leaked_credentials
+
+    if not (exposed := exposed_credential_providers()):
+        return frozenset()
+    held = scan_leaked_credentials(mounts_dir, roster=roster)
+    return exposed & {agent for agent, _ in held}
+
+
+def _check_project_credentials_present(project: ProjectConfig, roster: AgentRoster) -> None:
     """Fail fast when a project-scope project has an empty vault row.
 
     The shared-scope flow tolerates a missing credential at launch: the
@@ -84,14 +95,17 @@ def _check_project_credentials_present(project: ProjectConfig) -> None:
     explicitly *isolated* its bucket: an empty one is almost always an
     oversight (they edited project.yml but forgot
     ``terok auth --project <name>``), so it fails before the container
-    starts, naming the recovery command.
+    starts, naming the recovery command.  An exposed login counts: it is in
+    the project's folders instead of the vault.
     """
     if project.credentials_scope != "project":
         return
 
     from terok.lib.integrations.executor import list_authenticated_agents
 
-    if list_authenticated_agents(scope=project.credential_set):
+    if list_authenticated_agents(scope=project.credential_set) or exposed_logins(
+        project_mounts_dir(project), roster
+    ):
         return
 
     agent = project.default_agent or "claude"
@@ -484,8 +498,16 @@ def _warn_unready_default_agent(
     if not unrouted and f"{_provider_handle_prefix(provider)}TOKEN" in env:
         return
     command = f"terok auth {_auth_entry_for(roster, agent, provider)}"
-    if project.credentials_scope == "project":
+    # With a shared login too: an exposed one is a file in the project's own folders.
+    if project.credentials_scope != "shared":
         command += f" --project {project.name}"
+        if not selected_provider and agent in exposed_credential_providers():
+            warning = (
+                f"Warning: {agent} has no login in this project. Run {command} "
+                "or use host-wide folders (credentials.scope: shared)."
+            )
+            print(yellow(warning, supports_color()), file=sys.stderr)
+            return
     if unrouted:
         lines = [
             "Warning: claude cannot use the Claude OAuth login the vault holds: this "
@@ -560,14 +582,18 @@ def confirm_leaked_credentials(project: ProjectConfig, roster: AgentRoster) -> N
 
     The launch checks again on its own path.  An approval given here
     covers the files it showed, so the launch asks again only about a file
-    found since.  The launch also re-reads the project: a mount switched
-    while the question was open stops here, before anything is destroyed.
+    found since. Stop before teardown if either the folders or the vault
+    changed: private folders can use either a shared or a private vault.
     """
     mounts_dir = project_mounts_dir(project)
     _confirm_leaked_credentials(mounts_dir, roster)
-    if project_mounts_dir(load_project(project.name)) != mounts_dir:
+    current = load_project(project.name)
+    if (
+        current.credentials_scope != project.credentials_scope
+        or project_mounts_dir(current) != mounts_dir
+    ):
         raise SystemExit(
-            f"Project {project.name} changed its credential mount while the launch "
+            f"Project {project.name} changed its credential mount or vault while the launch "
             "question was open; nothing was replaced. Retry."
         )
 
@@ -601,6 +627,9 @@ def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = N
     if (approved := _approved_leaks.get(mounts_dir)) is not None and found <= approved:
         return
     color = supports_color()
+    host_wide = mounts_dir == sandbox_live_mounts_dir()
+    readers = "Every task container managed by terok" if host_wide else "Every task of this project"
+    clean = "terok vault clean" + ("" if host_wide else f" --mounts {shlex.quote(str(mounts_dir))}")
 
     def _block(paint: Callable[[str, bool], str], text: str) -> None:
         print("\n" + bold(paint(text, color), color), file=sys.stderr)
@@ -608,10 +637,10 @@ def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = N
     def _exposed_banner(provider_label: str, file_desc: str) -> None:
         _block(
             yellow,
-            f"  WARNING: {provider_label} OAuth token is EXPOSED to all task containers.\n"
+            f"  WARNING: {provider_label} OAuth token is EXPOSED to task containers.\n"
             f"  The vault does NOT protect this token — it is mounted\n"
-            f"  directly via {file_desc} in the shared config directory.\n"
-            f"  Every task container managed by terok can read the real token.\n",
+            f"  directly via {file_desc} in the agent config directory.\n"
+            f"  {readers} can read the real token.\n",
         )
 
     if is_claude_oauth_exposed():
@@ -627,9 +656,9 @@ def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = N
         _block(
             red,
             f"  ERROR: Real credential in shared mount for provider(s): {providers}.\n"
-            "  Every task container managed by terok can read these files —\n"
+            f"  {readers} can read these files —\n"
             "  the vault does NOT protect them.\n"
-            "  Run `terok vault clean` to remove leaked credential files.\n",
+            f"  Run `{clean}` to remove leaked credential files.\n",
         )
         for provider, path in leaked:
             _logger.debug("Leaked credential for %s: %s", provider, path)
@@ -637,7 +666,7 @@ def _confirm_leaked_credentials(mounts_dir: Path, roster: AgentRoster | None = N
             "Launch anyway, with these credentials readable by the task?",
             hint=(
                 "Launch stopped: real credential files are readable by every task.  "
-                "Run `terok vault clean` to remove them, or pass --yes to launch anyway."
+                f"Run `{clean}` to remove them, or pass --yes to launch anyway."
             ),
         )
         _approved_leaks[mounts_dir] = found
@@ -758,7 +787,7 @@ class TaskEnvironment:
         roster = self.roster or AgentRoster.load()
         vault_bypass = get_vault_bypass()
         if not vault_bypass:
-            _check_project_credentials_present(project)
+            _check_project_credentials_present(project, roster)
             # A declined launch must not consume the one-time checkout grant.
             _confirm_leaked_credentials(mounts_dir, roster)
         vault_transport = vault_transport_for(project.services_mode)

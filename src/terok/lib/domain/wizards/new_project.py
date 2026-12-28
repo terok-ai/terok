@@ -479,18 +479,17 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         key="credentials_scope",
         kind="choice",
-        prompt="Authentication credentials for this project",
+        prompt="Agent folders and logins for this project",
         help=(
-            "Shared (default) reuses the host-wide credential bucket every "
-            "project sees — no separate authentication needed.  Project "
-            "creates an isolated set: agent logins, OAuth tokens, and shared "
-            "config files live under this project's own state directory and "
-            "have to be authenticated from scratch via "
-            "``terok auth --project <name>``."
+            "Agent folders hold settings, history and skills. Private folders start "
+            "empty. A project can reuse host-wide vault logins or keep its own "
+            "with ``terok auth --project <name>``. Exposed OAuth logins live in "
+            "the folders, so private folders always need their own exposed login."
         ),
         choices=(
-            Choice("shared", "Use shared host-wide credentials (recommended)"),
-            Choice("project", "Create an isolated set for this project"),
+            Choice("shared", "Host-wide agent folders and logins (recommended)"),
+            Choice("project", "Private agent folders and private logins"),
+            Choice("shared-login", "Private agent folders, host-wide vault logins"),
         ),
         required=True,
     ),
@@ -836,12 +835,9 @@ def render_project_yaml(values: dict) -> str:
         # template's ``{% if AGENTS %}`` gate — the project then
         # inherits the global default written by ``terok agents set``.
         "AGENTS": values.get("agents", ""),
-        # Default ``"shared"`` is omitted from the rendered YAML by the
-        # template — it matches the runtime default, so writing it back
-        # would just add noise to every freshly-created project file.
-        "CREDENTIALS_SCOPE": values.get("credentials_scope", "shared"),
-        # ``"none"`` renders a commented hint instead of a ``shield:``
-        # block — an unset ``shield.sets`` grants no curated set.
+        "CREDENTIALS_SCOPE": values["credentials_scope"],
+        # ``"none"`` renders a commented hint instead of a ``shield:`` block —
+        # an unset ``shield.sets`` grants no curated set.
         "SHIELD_SETS": values["egress_sets"],
         "SHARED_DIR": values["shared_dir"],
     }

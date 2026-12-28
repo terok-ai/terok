@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from terok.lib.core.projects import ProjectConfig, load_project
+from terok.lib.integrations.executor import AgentRoster
 from terok.lib.integrations.sandbox import CONTAINER_GATE_SOCKET
 from terok.lib.orchestration.environment import _security_mode_env_and_volumes
 from tests.test_utils import mock_git_config, project_env
@@ -285,7 +286,7 @@ def test_check_project_credentials_present_shared_is_noop() -> None:
         with patch(
             "terok.lib.integrations.executor.list_authenticated_agents", return_value=[]
         ) as mock_list:
-            _check_project_credentials_present(project)  # must not raise
+            _check_project_credentials_present(project, AgentRoster.shared())  # must not raise
         mock_list.assert_not_called()
 
 
@@ -300,7 +301,7 @@ def test_check_project_credentials_present_empty_bucket_raises() -> None:
             patch("terok.lib.integrations.executor.list_authenticated_agents", return_value=[]),
             pytest.raises(SystemExit, match="terok auth"),
         ):
-            _check_project_credentials_present(project)
+            _check_project_credentials_present(project, AgentRoster.shared())
 
 
 def test_check_project_credentials_present_populated_bucket_passes() -> None:
@@ -314,6 +315,6 @@ def test_check_project_credentials_present_populated_bucket_passes() -> None:
             "terok.lib.integrations.executor.list_authenticated_agents",
             return_value=["claude"],
         ) as mock_list:
-            _check_project_credentials_present(project)  # must not raise
+            _check_project_credentials_present(project, AgentRoster.shared())  # must not raise
         # The scope passed in is the project's credential_set, not "default".
         mock_list.assert_called_once_with(scope="online-proj")

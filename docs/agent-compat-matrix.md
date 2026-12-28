@@ -106,7 +106,8 @@ Codex's vault-routed credential containment writes a shared synthetic
 `auth.json` (`_codex-config/auth.json`) into every task container.  The
 real `access_token` and `refresh_token` are replaced with the
 `CODEX_SHARED_OAUTH_MARKER` sentinel; only the `id_token` JWT carries
-metadata over.  See
+metadata over.  The copy that a task mounts has the task's own phantom token in
+place of the sentinel.  See
 [`_build_codex_shared_id_token`](https://github.com/terok-ai/terok-executor/blob/master/src/terok_executor/credentials/auth.py)
 in terok-executor.
 

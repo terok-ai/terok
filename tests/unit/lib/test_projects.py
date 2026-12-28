@@ -205,17 +205,22 @@ class TestProject:
             assert project.credentials_scope == "shared"
             assert project.credential_set == "default"
 
-    def test_load_project_with_per_project_credentials(self) -> None:
-        """``credentials.scope: project`` flips credential_set + project_mounts_dir."""
+    @pytest.mark.parametrize(
+        ("scope", "credential_set"), [("project", "proj-creds"), ("shared-login", "default")]
+    )
+    def test_load_project_with_its_own_agent_folders(self, scope: str, credential_set: str) -> None:
+        """Both scopes mount folders under the project; only ``project`` separates the logins."""
+        from terok.lib.orchestration.environment import project_mounts_dir
+
         project_name = "proj-creds"
         with project_env(
-            project_yaml(project_name, credentials_scope="project"),
+            project_yaml(project_name, credentials_scope=scope),
             project_name=project_name,
         ):
             project = load_project(project_name)
-            assert project.credentials_scope == "project"
-            assert project.credential_set == project_name
-            assert project.project_mounts_dir == project.root / "mounts"
+            assert project.credentials_scope == scope
+            assert project.credential_set == credential_set
+            assert project_mounts_dir(project) == project.root / "mounts"
 
     @pytest.mark.parametrize(
         ("image", "expected"),

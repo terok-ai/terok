@@ -24,6 +24,8 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
+from ._completers import complete_project_names, set_completer
+
 if TYPE_CHECKING:
     from terok.lib.api.agents import AgentRoster
 
@@ -75,11 +77,12 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
 
     p_dir = sub.add_parser(
         "dir",
-        help="Print the shared agent-config mounts directory (or one agent's subdir)",
+        help="Print the agent-config mounts directory (or one agent's subdir)",
         description=(
             "Print the host directory that holds the per-agent config mounts "
             "bind-mounted into task containers.  With an AGENT, print that "
-            "agent's config subdirectory (e.g. _claude-config) instead."
+            "agent's config subdirectory (e.g. _claude-config) instead.  "
+            "A project may keep its own directory: name it with --project."
         ),
     )
     p_dir.add_argument(
@@ -87,6 +90,14 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         nargs="?",
         default=None,
         help="Optional agent name; print its config-mount subdirectory",
+    )
+    set_completer(
+        p_dir.add_argument(
+            "--project",
+            default=None,
+            help="Print the directory this project's tasks mount (default: the host-wide one)",
+        ),
+        complete_project_names,
     )
 
 
@@ -102,7 +113,7 @@ def dispatch(args: argparse.Namespace) -> bool:
             "usage: terok agents {list,set,dir} ...\n\n"
             "  list  List agents and other roster entries\n"
             "  set   Set the global image.agents default in config.yml\n"
-            "  dir   Print the shared agent-config mounts directory\n",
+            "  dir   Print the agent-config mounts directory\n",
             file=sys.stderr,
         )
         return True
@@ -114,7 +125,9 @@ def dispatch(args: argparse.Namespace) -> bool:
         _set_global_default(selection=getattr(args, "selection", None))
         return True
     if sub == "dir":
-        _print_mounts_dir(agent=getattr(args, "agent", None))
+        _print_mounts_dir(
+            agent=getattr(args, "agent", None), project_name=getattr(args, "project", None)
+        )
         return True
     return False
 
@@ -185,20 +198,21 @@ def _set_global_default(*, selection: str | None) -> None:
     print(f"Wrote image.agents = {raw!r} to {path}")
 
 
-def _print_mounts_dir(*, agent: str | None) -> None:
-    """Print the shared agent-config mounts directory, or one agent's subdir.
+def _print_mounts_dir(*, agent: str | None, project_name: str | None) -> None:
+    """Print the agent-config mounts directory *project_name* uses, or one agent's subdir.
 
     The mounts directory holds the per-agent config trees (``_claude-config/``,
     ``_codex-config/``, …) terok bind-mounts into task containers — the place to
     drop skills or other per-agent settings.  It is
-    otherwise undiscoverable; this verb surfaces it.
+    otherwise undiscoverable; this verb surfaces it.  Without a project it
+    is the host-wide directory.
 
     With *agent*, the agent's config subdirectory is resolved from the roster;
     an unknown agent exits ``2`` with the list of agents that have a mount.
     """
-    from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.api import resolve_credential_routing
 
-    root = sandbox_live_mounts_dir()
+    root, _ = resolve_credential_routing(project_name)
     if agent is None:
         print(root)
         return

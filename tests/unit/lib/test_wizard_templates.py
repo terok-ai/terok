@@ -153,21 +153,27 @@ class TestProjectTemplate:
         rendered = _render("online", "ubuntu", user_snippet="RUN apt-get update")
         assert "RUN apt-get update" in rendered
 
-    def test_template_renders_shared_credentials_scope(self) -> None:
-        """``credentials_scope='shared'`` must NOT emit a ``credentials:`` block.
+    @pytest.mark.parametrize("scope", ["shared-login", "project", "shared"])
+    def test_template_writes_the_chosen_scope(self, scope: str) -> None:
+        """Every choice round-trips through the project loader."""
+        from terok.lib.core.yaml_schema import RawProjectYaml
 
-        Shared is the runtime default; writing ``credentials.scope: shared``
-        to every freshly-generated project.yml would just add noise.
-        """
-        rendered = _render("online", "ubuntu", credentials_scope="shared")
-        parsed = yaml.safe_load(rendered)
-        assert "credentials" not in parsed
+        raw = RawProjectYaml.model_validate(
+            yaml.safe_load(_render("online", "ubuntu", credentials_scope=scope))
+        )
+        assert raw.credentials.scope == scope
 
-    def test_template_renders_project_credentials_scope(self) -> None:
-        """``credentials_scope='project'`` emits ``credentials: { scope: project }``."""
-        rendered = _render("online", "ubuntu", credentials_scope="project")
-        parsed = yaml.safe_load(rendered)
-        assert parsed["credentials"] == {"scope": "project"}
+    @pytest.mark.parametrize("shield_sets", ["recommended", "none"])
+    @pytest.mark.parametrize("security_class", [c.slug for c in SECURITY_CLASSES])
+    def test_a_new_project_inherits_the_global_shield_policy(
+        self, security_class: str, shield_sets: str
+    ) -> None:
+        """Choosing egress sets must not override the host's startup policy."""
+        from terok.lib.core.yaml_schema import RawProjectYaml
+
+        rendered = _render(security_class, "ubuntu", shield_sets=shield_sets)
+        raw = RawProjectYaml.model_validate(yaml.safe_load(rendered))
+        assert raw.shield.down_on_task_run is None
 
     def test_recommended_shield_sets_renders_an_active_block(self) -> None:
         """``recommended`` writes ``shield.sets: [recommended]``, which the project schema loads."""
@@ -183,7 +189,7 @@ class TestProjectTemplate:
         """``none`` leaves ``shield.sets`` unset — no curated set applies — with a hint to opt in."""
         rendered = _render("online", "ubuntu", shield_sets="none")
         assert "shield" not in yaml.safe_load(rendered)
-        assert "# shield:" in rendered
+        assert "#   sets: [recommended]" in rendered
         assert "terok shield sets" in rendered
 
     def test_multi_line_user_snippet_keeps_block_scalar_valid(self) -> None:

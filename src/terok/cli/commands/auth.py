@@ -12,7 +12,8 @@ Three invocation shapes, in increasing specificity:
 Where credentials land depends on the named project's
 [`credentials_scope`][terok.lib.core.project_model.ProjectConfig.credentials_scope]:
 ``"shared"`` (default) writes to the host-wide bucket every project
-sees, ``"project"`` carves out a private vault row and agent-config
+sees, ``"shared-login"`` to that bucket and the project's own
+agent-config mount tree, ``"project"`` to a private vault row and
 mount tree keyed by the project name.  Host-wide ``terok auth`` (no
 ``--project``) always writes to the shared bucket — there's no project
 context to override it.
@@ -59,14 +60,14 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     providers_help = ", ".join(entries)
     p_auth = subparsers.add_parser(
         "auth",
-        help="Authenticate a provider. Use --project for project scope.",
+        help="Authenticate a provider. Use --project to follow a project's login settings.",
         description=(
             f"Available providers: {providers_help}\n\n"
             "Run without arguments to open an interactive provider menu. "
             "``terok auth <provider>`` stores credentials in the shared host scope. "
             "Use ``--project <name>`` to select a project. The vendor login uses the project image. "
-            "If ``credentials.scope`` is ``project``, Terok stores the token in the "
-            "project vault."
+            "Only credentials.scope: project has a private vault. Exposed OAuth follows "
+            "the agent folders. Project actions require confirmation for host-wide writes."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

@@ -812,18 +812,25 @@ class TestEgressSetsQuestion:
         assert all(c.label.startswith(f"{c.slug}:") for c in choices)
 
     @pytest.mark.parametrize(
-        ("answer", "shield"),
+        ("answer", "sets"),
         [
-            pytest.param("recommended", {"sets": ["recommended"]}, id="recommended"),
+            pytest.param("recommended", ["recommended"], id="recommended"),
             pytest.param("none", None, id="none"),
         ],
     )
-    def test_render_maps_answer_to_shield_sets(self, answer: str, shield: object) -> None:
+    def test_render_maps_answer_to_shield_sets(self, answer: str, sets: object) -> None:
         """``recommended`` writes ``shield.sets: [recommended]``; ``none`` leaves it unset."""
         import yaml
 
         parsed = yaml.safe_load(render_project_yaml(wizard_values(egress_sets=answer)))
-        assert parsed.get("shield") == shield
+        assert parsed.get("shield", {}).get("sets") == sets
+
+
+def test_shared_is_still_the_first_scope() -> None:
+    """Keep the CLI choice numbers and TUI preselection when adding shared-login."""
+    choices = _q("credentials_scope").resolve_choices()
+    assert [c.slug for c in choices] == ["shared", "project", "shared-login"]
+    assert [c.slug for c in choices if "recommended" in c.label] == ["shared"]
 
 
 # ---------------------------------------------------------------------------

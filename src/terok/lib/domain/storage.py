@@ -132,8 +132,8 @@ class ProjectSummary:
     task_count: int
     credential_mounts_bytes: int = 0
     """Bytes occupied by per-project agent-config mounts (``_claude-config``
-    etc.) when [`credentials_scope`][terok.lib.core.project_model.ProjectConfig.credentials_scope]
-    is ``"project"``.  Zero for shared-credential projects — their bytes
+    etc.).  Zero when [`credentials_scope`][terok.lib.core.project_model.ProjectConfig.credentials_scope]
+    is ``"shared"`` — those bytes
     already roll up into [`StorageOverview.shared_mounts`][terok.lib.domain.storage.StorageOverview.shared_mounts]."""
 
     @property
@@ -186,8 +186,8 @@ class ProjectDetail:
     overlays: dict[str, int]
     """Writable-layer bytes keyed by task ID, summed across container modes."""
     credential_mounts_bytes: int = 0
-    """Bytes occupied by per-project agent-config mounts when
-    ``credentials_scope == "project"``; zero otherwise (the shared-tree
+    """Bytes occupied by per-project agent-config mounts; zero when
+    ``credentials_scope`` is ``"shared"`` (the shared-tree
     bytes appear once in [`StorageOverview.shared_mounts`][terok.lib.domain.storage.StorageOverview.shared_mounts])."""
 
     @property
@@ -374,8 +374,8 @@ def _measure_task(task_dir: Path, containers: list[Container]) -> tuple[TaskStor
 
 
 def _credential_mount_bytes(project: ProjectConfig) -> int:
-    """Bill private credentials to their project, shared credentials only globally."""
-    if project.credentials_scope != "project":
+    """Bill private agent folders to their project, shared ones only globally."""
+    if project.credentials_scope == "shared":
         return 0
     return sum(
         mount.bytes for mount in SharedMountStorageInfo.measure_all(project.project_mounts_dir)

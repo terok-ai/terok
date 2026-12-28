@@ -136,6 +136,7 @@ layer = "domain"
 depends_on = [
     "terok.lib.core.config",
     "terok.lib.core.images",
+    "terok.lib.domain.vault",
     "terok.lib.orchestration.image",
 ]
 
@@ -404,6 +405,7 @@ depends_on = [
 path = "terok.lib.orchestration.agent_config"
 layer = "orchestration"
 depends_on = [
+    "terok.lib.orchestration.environment",
     "terok.lib.core.config",
     "terok.lib.core.instructions",
     "terok.lib.core.projects",
@@ -820,6 +822,7 @@ expose = [
     "normalize_project_name",
     "derive_project",
     "require_project_exists",
+    "set_project_credential_scope",
     "set_project_image_agents",
     "set_project_shield_sets",
     "set_project_snippet_inline",
@@ -958,7 +961,7 @@ expose = ["task_run_cli", "task_run_toad", "task_run_headless", "task_restart", 
 from = ["terok.lib.orchestration.task_runners"]
 
 [[interfaces]]
-expose = ["build_agent_config_stack", "import_opencode_config", "resolve_agent_config", "resolve_project_instructions"]
+expose = ["build_agent_config_stack", "import_opencode_config", "opencode_import_target", "resolve_agent_config", "resolve_project_instructions"]
 from = ["terok.lib.orchestration.agent_config"]
 
 [[interfaces]]
@@ -1078,6 +1081,7 @@ expose = [
     "build_task_env_and_volumes",
     "confirm_leaked_credentials",
     "ensure_vault",
+    "exposed_logins",
     "project_mounts_dir",
     "resolve_git_identity",
 ]
@@ -1179,6 +1183,11 @@ from = ["terok.lib.domain.clearance"]
 
 [[interfaces]]
 expose = [
+    "LoginRow",
+    "clean_leaked_credentials",
+    "exposed_login_entries",
+    "login_matrix",
+    "shared_auth_question",
     "auth_provider_aliases",
     "authenticate",
     "authenticated_entries",

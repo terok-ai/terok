@@ -87,11 +87,11 @@ class ProjectConfig(BaseModel):
     default_provider: str | None = None
     default_shell: str | None = None
     agent_config: dict[str, Any] = Field(default_factory=dict)
-    credentials_scope: Literal["shared", "project"] = "shared"
-    """Credentials isolation: ``shared`` reuses the host-wide bucket;
-    ``project`` carves out a private set under ``<root>/mounts`` and
-    reads/writes the vault DB under set ``<name>`` instead of
-    ``"default"``.  Computed via ``credential_set`` and
+    credentials_scope: Literal["shared", "shared-login", "project"] = "shared"
+    """What the project keeps to itself: nothing (``shared``), its agent
+    folders under ``<root>/mounts`` (``shared-login``), or these and its
+    logins, in the vault DB under set ``<name>`` instead of ``"default"``
+    (``project``).  Computed via ``credential_set`` and
     ``project_mounts_dir`` on this class."""
     shutdown_timeout: int = 10
     memory: str | None = None
@@ -244,8 +244,8 @@ class ProjectConfig(BaseModel):
     def credential_set(self) -> str:
         """Vault DB namespace for this project's stored credentials.
 
-        ``"default"`` for shared-credential projects (the host-wide bucket
-        every project sees by default).  When ``credentials_scope`` is
+        ``"default"`` is the host-wide bucket every project sees unless it
+        keeps its own logins.  When ``credentials_scope`` is
         ``"project"``, the project's name is used as the set name so its
         logins live in their own row keyed by ``(project.name, provider)``
         and never collide with another project's tokens.
@@ -270,8 +270,8 @@ class ProjectConfig(BaseModel):
     def project_mounts_dir(self) -> Path:
         """Per-project agent-config mount tree (``_claude-config/`` etc.).
 
-        Only consulted when ``credentials_scope`` is ``"project"``.  The
-        shared case is resolved separately via
+        Not consulted when ``credentials_scope`` is ``"shared"``.  That
+        case is resolved separately via
         [`sandbox_live_mounts_dir`][terok.lib.core.config.sandbox_live_mounts_dir]
         — keeping the global path off the value object avoids a domain →
         config import cycle.

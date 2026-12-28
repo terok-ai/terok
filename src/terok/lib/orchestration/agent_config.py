@@ -25,8 +25,26 @@ if TYPE_CHECKING:
     from terok.lib.core.projects import ProjectConfig
 
 
-def import_opencode_config(source: Path) -> Path:
-    """Import a JSON object into the current roster's shared OpenCode config mount."""
+def opencode_import_target(project_name: str | None) -> tuple[Path, str | None]:
+    """Resolve the current OpenCode store once, including any shared-write question."""
+    from ..core.projects import load_project
+    from .environment import project_mounts_dir
+
+    project = load_project(project_name) if project_name is not None else None
+    root = project_mounts_dir(project) if project else sandbox_live_mounts_dir()
+    directory = AgentRoster.shared().mount_host_dir("_opencode-config")
+    dest = root / directory / "opencode.json"
+    question = None
+    if project and project.credentials_scope == "shared":
+        question = (
+            f"{project.name} uses the host-wide OpenCode config at {dest}. "
+            "Replace it for all projects sharing these folders?"
+        )
+    return dest, question
+
+
+def import_opencode_config(source: Path, *, destination: Path | None = None) -> Path:
+    """Import a JSON object into the confirmed OpenCode config or the host-wide default."""
     if not source.is_file():
         raise ValueError(f"File not found: {source}")
     try:
@@ -37,8 +55,7 @@ def import_opencode_config(source: Path) -> Path:
     if not isinstance(data, dict):
         raise ValueError("Invalid OpenCode config: expected a JSON object")
 
-    directory = AgentRoster.shared().mount_host_dir("_opencode-config")
-    dest = sandbox_live_mounts_dir() / directory / "opencode.json"
+    dest = destination or opencode_import_target(None)[0]
     # Executor holds this lock while adding instructions at task startup.
     with untrusted_file_lock(dest.with_name(dest.name + ".lock")):
         write_untrusted_text(dest, content)

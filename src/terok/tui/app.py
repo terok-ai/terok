@@ -226,7 +226,7 @@ if _HAS_TEXTUAL:
         "edit_snippet": "_action_edit_snippet",
         "toggle_inherit": "_action_toggle_instructions_inherit",
         "show_resolved": "_action_show_resolved_instructions",
-        "import_opencode_config": "_action_import_opencode_config",
+        "login_routing": "action_login_routing",
         "delete_project": "_action_delete_project",
     }
 
@@ -2404,6 +2404,9 @@ if _HAS_TEXTUAL:
             if action.startswith("auth_"):
                 await self._action_auth(action[5:])
                 return
+            if action == "import_opencode_config":
+                await self._action_import_opencode_config(self.current_project_name)
+                return
             handler = PROJECT_ACTION_HANDLERS.get(action)
             if handler:
                 result = getattr(self, handler)()
@@ -2467,6 +2470,11 @@ if _HAS_TEXTUAL:
                 self.action_show_clearance,
             )
             yield SystemCommand(
+                "Agent folders and logins",
+                "Compare projects, change sharing and manage provider logins",
+                self.action_login_routing,
+            )
+            yield SystemCommand(
                 "Authenticate providers",
                 "Run host-wide auth for an agent, tool, or endpoint. No project is required.",
                 self.action_authenticate,
@@ -2493,6 +2501,24 @@ if _HAS_TEXTUAL:
 
             self.push_screen(ConsoleOutputScreen(self.console_logs))
 
+        async def action_login_routing(self) -> None:
+            """Compare and manage folder and login sharing for every project."""
+            from .login_routing_screen import LoginRoutingScreen
+
+            await self.push_screen(
+                LoginRoutingScreen(self.current_project_name), self._on_login_routing_result
+            )
+
+        async def _on_login_routing_result(self, result: tuple[str, str | None] | None) -> None:
+            """Run the chosen action against the matrix row, not the sidebar selection."""
+            await self.refresh_projects()
+            if result:
+                action, project = result
+                if action == "import_opencode_config":
+                    await self._action_import_opencode_config(project)
+                else:
+                    self._run_auth_flow(action, project)
+
         async def action_authenticate(self) -> None:
             """Open the host-wide ``Authenticate providers`` modal.
 
@@ -2509,9 +2535,7 @@ if _HAS_TEXTUAL:
             """Route the host-wide auth modal's selection.
 
             ``auth_<provider>`` lands in `_action_auth_host_wide`
-            (forced ``project_name=None``); ``import_opencode_config``
-            shares the project-screen handler since the import is
-            project-agnostic anyway.
+            (forced ``project_name=None``). Config imports here are also host-wide.
             """
             if not result:
                 return
@@ -2520,6 +2544,8 @@ if _HAS_TEXTUAL:
                 return
             if result == "import_opencode_config":
                 await self._action_import_opencode_config()
+            elif result == "login_routing":
+                await self.action_login_routing()
 
         async def action_configure_default_agents(self) -> None:
             """Open the shared agents modal scoped to the global default.

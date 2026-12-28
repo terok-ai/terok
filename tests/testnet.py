@@ -107,6 +107,12 @@ PRIVATE_LAN_IP = "192.168.10.20"
 PRIVATE_LAN_CIDR = "192.168.10.0/24"
 """The subnet ``PRIVATE_LAN_IP`` lies in — wholly inside private space, so a project allow pins it."""
 
+CGNAT_IP = "100.64.0.9"
+"""A host in the RFC 6598 shared address space: not public, and not RFC 1918 private either."""
+
+CGNAT_CIDR = "100.64.0.0/16"
+"""A range wholly inside the shared address space, so a project allow pins it."""
+
 WIDER_THAN_PRIVATE_CIDR = "192.168.0.0/15"
 """A range that takes ``PRIVATE_LAN_CIDR`` in and reaches past private space: no pin."""
 

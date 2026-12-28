@@ -76,8 +76,9 @@ shield:
 #     enabled: true
 #     interval_minutes: 5
 {%- endif %}
-{%- if CREDENTIALS_SCOPE == "project" %}
 
 credentials:
-  scope: project
-{%- endif %}
+  # shared: host-wide agent folders and logins. project: both private.
+  # shared-login: private folders, host-wide vault logins.
+  # Exposed OAuth logins always follow the folders.
+  scope: {{CREDENTIALS_SCOPE}}
