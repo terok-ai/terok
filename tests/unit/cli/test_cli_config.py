@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from terok_util import write_untrusted_text
 
 from tests.testcli import run_cli
 
@@ -165,6 +167,24 @@ def test_import_valid_json_copies_file(tmp_path: Path, capsys: pytest.CaptureFix
     assert dest.is_file()
     assert json.loads(dest.read_text(encoding="utf-8"))["model"] == "test/model"
     assert "Imported" in capsys.readouterr().out
+
+
+def test_import_excludes_startup_config_writer(tmp_path: Path) -> None:
+    """Task startup must not overwrite an import with a stale instructions update."""
+    source = tmp_path / "source.json"
+    source.write_text("{}", encoding="utf-8")
+    envs = tmp_path / "envs"
+    lock = envs / "_opencode-config.g1" / "opencode.json.lock"
+    lock.parent.mkdir(parents=True)
+
+    def write_while_locked(dest: Path, content: str) -> None:
+        with lock.open("a") as startup, pytest.raises(BlockingIOError):
+            fcntl.flock(startup, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        write_untrusted_text(dest, content)
+
+    with patch("terok.lib.orchestration.agent_config.write_untrusted_text", write_while_locked):
+        run_import(source, envs)
+    assert (lock.parent / "opencode.json").read_text(encoding="utf-8") == "{}"
 
 
 @pytest.mark.parametrize(

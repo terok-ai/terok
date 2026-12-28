@@ -463,7 +463,9 @@ Build modes:
 
 ### OpenCode 2 and versioned shared mounts
 
-Run `terok project build myproj --refresh-agents` to install OpenCode 2.
+If you [select which agents to install](#choosing-which-agents-to-bake-in),
+include `opencode` or a provider that pulls it in. Then run
+`terok project build myproj --refresh-agents` to install OpenCode 2.
 Blablador and other OpenCode providers switch with it. The build reports
 which agents use [versioned shared mounts](shared-dirs.md#storage-generations)
 without asking for confirmation.

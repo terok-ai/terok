@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from terok_util import ConfigStack, write_untrusted_text
+from terok_util import ConfigStack, untrusted_file_lock, write_untrusted_text
 from terok_util.config_stack import ConfigScope
 
 from terok.lib.core.config import get_global_agent_config, sandbox_live_mounts_dir
@@ -39,7 +39,9 @@ def import_opencode_config(source: Path) -> Path:
 
     directory = AgentRoster.shared().mount_host_dir("_opencode-config")
     dest = sandbox_live_mounts_dir() / directory / "opencode.json"
-    write_untrusted_text(dest, content)
+    # Executor holds this lock while adding instructions at task startup.
+    with untrusted_file_lock(dest.with_name(dest.name + ".lock")):
+        write_untrusted_text(dest, content)
     return dest
 
 
