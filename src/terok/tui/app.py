@@ -138,6 +138,7 @@ if _HAS_TEXTUAL:
     # into results; a worker that still ends in ERROR is announced, never
     # dropped silently with the rest of the background noise.
     _ANNOUNCED_GROUPS = frozenset({"shield-action", "clearance-mute"})
+    _TMUX_STAMP_GROUP = "tmux-stamp"
 
     @dataclass(frozen=True)
     class ProjectStateResult:
@@ -564,7 +565,7 @@ if _HAS_TEXTUAL:
             self.run_worker(
                 tmux_session.stamp_main_window,
                 name="stamp-tmux-window",
-                group="tmux-stamp",
+                group=_TMUX_STAMP_GROUP,
                 thread=True,
                 exit_on_error=False,
             )
@@ -2205,15 +2206,22 @@ if _HAS_TEXTUAL:
             if self._askpass_service is not None:
                 await self._askpass_service.stop()
 
-            # When the window dies with us and the client lands in another
-            # tmux window, leave a status-line breadcrumb there.  A restart
-            # keeps the window alive, so no hint.  Threaded but awaited:
-            # the hint must be issued before the process (and with it the
-            # window) dies, yet a hung tmux server should freeze at most
-            # this coroutine, not the whole UI.
+            # Give up the main-window stamp so a resume revives a fresh TUI
+            # rather than landing on this window, and when the window dies
+            # with us and the client lands in another tmux window, leave a
+            # status-line breadcrumb there.  A restart keeps the TUI in this
+            # window, so neither applies.  Threaded but awaited: both must
+            # reach tmux before the process (and with it the window) dies,
+            # yet a hung tmux server should freeze at most this coroutine,
+            # not the whole UI.
             if not restart:
-                import asyncio
-
+                # A quick quit can overtake startup. Finish just the best-effort
+                # stamp before removing it, even if the tmux command failed.
+                await asyncio.gather(
+                    *(w.wait() for w in self.workers if w.group == _TMUX_STAMP_GROUP),
+                    return_exceptions=True,
+                )
+                await asyncio.to_thread(tmux_session.release_main_window)
                 await asyncio.to_thread(tmux_session.flash_exit_hint)
 
             exit_kwargs: dict[str, Any] = {"result": _RESTART_EXIT_RESULT} if restart else {}
