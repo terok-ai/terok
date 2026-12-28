@@ -96,7 +96,7 @@ class LoginRoutingScreen(Screen[tuple[str, str | None] | None]):
         """Label the source independently of whether a login was found."""
         glyph, style = _STATE[row.present(entry)]
         owner = "Host" if row.shared(entry) else "Private"
-        kind = "file" if entry in row.exposed else "vault"
+        kind = "file" if row.uses_file(entry) else "vault"
         return Text(f"{glyph} {owner} {kind}", style=style)
 
     def on_data_table_cell_highlighted(self) -> None:
@@ -114,7 +114,11 @@ class LoginRoutingScreen(Screen[tuple[str, str | None] | None]):
         index = table.cursor_column - len(_FIXED)
         if index >= 0:
             entry = self._entries[index]
-            users = [r.project for r in self._rows if r.project and r.shared(entry)]
+            users = [
+                r.project
+                for r in self._rows
+                if r.project and r.shared(entry) and r.uses_file(entry) == row.uses_file(entry)
+            ]
             audience = ", ".join(["Host", *users])
             detail += f"\n{entry} · {self._cell(row, entry).plain} · "
             detail += f"Used by: {audience}" if row.shared(entry) else "Only this project"

@@ -696,6 +696,20 @@ def _write_login(folder: Path) -> Path:
 
 
 @pytest.mark.usefixtures("exposed_claude")
+def test_a_vault_key_does_not_need_an_exposed_file(capsys: pytest.CaptureFixture[str]) -> None:
+    """Without an exposed login the agent can still use its vaulted API key."""
+    from terok.lib.domain.vault import vault_db
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project(credentials_scope="shared-login")
+    with vault_db() as db:
+        db.store_credential("default", "anthropic", {"type": "api_key", "key": "test"})
+    env, *_ = build_task_env_and_volumes(project, "abc12")
+    assert env["ANTHROPIC_API_KEY"]
+    assert "no login" not in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("exposed_claude")
 @pytest.mark.parametrize("origin", ["wizard", "existing"])
 def test_an_exposed_login_serves_all_projects_from_one_folder(
     origin: str, capsys: pytest.CaptureFixture[str]

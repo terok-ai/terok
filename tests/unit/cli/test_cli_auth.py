@@ -363,28 +363,21 @@ def test_authenticated_entries_maps_stored_providers_to_entries() -> None:
     """Stored credential-provider keys map back to the auth entries that write them."""
     from terok.lib.domain import auth as domain_auth
 
-    with patch.object(
-        domain_auth, "list_authenticated_agents", return_value=["anthropic", "github"]
-    ) as mock_list:
-        entries = domain_auth.authenticated_entries(None)
-    assert entries == frozenset({"claude", "gh"})
-    mock_list.assert_called_once_with(scope="default")
+    with domain_auth.vault_db() as db:
+        for provider in ("anthropic", "github"):
+            db.store_credential("default", provider, {"type": "api_key", "key": "test"})
+    assert domain_auth.authenticated_entries(None) == {"claude", "gh"}
 
 
 def test_authenticated_entries_uses_project_credential_set() -> None:
     """A project-scoped project queries its private vault set, not the host bucket."""
     from terok.lib.domain import auth as domain_auth
 
-    with (
-        patch.object(
-            domain_auth, "resolve_credential_routing", return_value=(None, "myproj")
-        ) as mock_route,
-        patch.object(domain_auth, "list_authenticated_agents", return_value=[]) as mock_list,
-    ):
-        entries = domain_auth.authenticated_entries("myproj")
-    assert entries == frozenset()
-    mock_route.assert_called_once_with("myproj")
-    mock_list.assert_called_once_with(scope="myproj")
+    with domain_auth.vault_db() as db:
+        db.store_credential("default", "anthropic", {"type": "api_key", "key": "test"})
+        db.store_credential("myproj", "github", {"type": "api_key", "key": "test"})
+    with patch.object(domain_auth, "resolve_credential_routing", return_value=(None, "myproj")):
+        assert domain_auth.authenticated_entries("myproj") == {"gh"}
 
 
 def test_authenticated_entries_unreadable_vault_returns_none() -> None:
@@ -392,9 +385,7 @@ def test_authenticated_entries_unreadable_vault_returns_none() -> None:
     from terok.lib.domain import auth as domain_auth
     from terok.lib.integrations.sandbox import NoPassphraseError
 
-    with patch.object(
-        domain_auth, "list_authenticated_agents", side_effect=NoPassphraseError("sealed")
-    ):
+    with patch.object(domain_auth, "vault_db", side_effect=NoPassphraseError("sealed")):
         assert domain_auth.authenticated_entries(None) is None
 
 

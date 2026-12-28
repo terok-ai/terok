@@ -483,22 +483,6 @@ def _warn_unready_default_agent(
     from ..util.ansi import supports_color, yellow
 
     agent = project.default_agent or _CLAUDE_ENTRY
-    if (
-        not selected_provider
-        and project.credentials_scope != "shared"
-        and agent in exposed_credential_providers()
-        and agent not in exposed_logins(project_mounts_dir(project), roster)
-    ):
-        lines = [
-            f"Warning: {agent} has no login in this project's own agent folders.  "
-            f"An exposed login (agent.{agent}.expose_oauth_token) is a file in these folders, "
-            "so the host-wide one does not reach this project.",
-            f"  Log in for this project:  terok auth {agent} --project {project.name}",
-            "  Or use the host-wide folders with their login:  credentials.scope: shared "
-            "in project.yml, then recreate the task.",
-        ]
-        print(yellow("\n".join(lines), supports_color()), file=sys.stderr)
-        return
     provider = selected_provider
     if not provider:
         binding = getattr(roster.agents.get(agent), "provider_binding", None)
@@ -517,6 +501,13 @@ def _warn_unready_default_agent(
     # With a shared login too: an exposed one is a file in the project's own folders.
     if project.credentials_scope != "shared":
         command += f" --project {project.name}"
+        if not selected_provider and agent in exposed_credential_providers():
+            warning = (
+                f"Warning: {agent} has no login in this project. Run {command} "
+                "or use host-wide folders (credentials.scope: shared)."
+            )
+            print(yellow(warning, supports_color()), file=sys.stderr)
+            return
     if unrouted:
         lines = [
             "Warning: claude cannot use the Claude OAuth login the vault holds: this "
@@ -591,14 +582,18 @@ def confirm_leaked_credentials(project: ProjectConfig, roster: AgentRoster) -> N
 
     The launch checks again on its own path.  An approval given here
     covers the files it showed, so the launch asks again only about a file
-    found since.  The launch also re-reads the project: a mount switched
-    while the question was open stops here, before anything is destroyed.
+    found since. Stop before teardown if either the folders or the vault
+    changed: private folders can use either a shared or a private vault.
     """
     mounts_dir = project_mounts_dir(project)
     _confirm_leaked_credentials(mounts_dir, roster)
-    if project_mounts_dir(load_project(project.name)) != mounts_dir:
+    current = load_project(project.name)
+    if (
+        current.credentials_scope != project.credentials_scope
+        or project_mounts_dir(current) != mounts_dir
+    ):
         raise SystemExit(
-            f"Project {project.name} changed its credential mount while the launch "
+            f"Project {project.name} changed its credential mount or vault while the launch "
             "question was open; nothing was replaced. Retry."
         )
 

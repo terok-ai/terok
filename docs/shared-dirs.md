@@ -78,9 +78,9 @@ file in the agent directories, not in the vault.  The agent reads and renews it
 there, and the firewall allows the provider's hosts for it.
 
 - With `shared`, all tasks use the one host-wide directory and the one login in it.
-- A project with its own directories needs a login of its own:
-  `terok auth <name> --project <project>`. A missing default login triggers a
-  warning. With `project`, a launch stops if there are no logins at all.
+- A project with its own directories needs its own exposed OAuth login:
+  `terok auth <name> --project <project>`. It can still use a vaulted API key
+  instead. With `project`, a launch stops if there are no logins at all.
 
 `terok vault clean` leaves intentionally exposed logins in place. To clean
 accidental leaks in private folders, use

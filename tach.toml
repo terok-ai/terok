@@ -136,6 +136,7 @@ layer = "domain"
 depends_on = [
     "terok.lib.core.config",
     "terok.lib.core.images",
+    "terok.lib.domain.vault",
     "terok.lib.orchestration.image",
 ]
 

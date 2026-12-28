@@ -823,8 +823,9 @@ terok auth
 **Selecting a project does not necessarily mean a private login.** With
 `--project`, Terok asks before a login can replace a host-wide credential.
 The default answer is **No**. The launch flag `--yes` does not grant consent.
-An exposed Claude or Codex OAuth login follows the project's folders instead
-of the vault, so a project with private folders needs its own exposed login.
+Exposed Claude and Codex OAuth logins follow the project's folders. A private
+login needs no shared-write confirmation. API keys still use the configured
+vault, even when OAuth exposure is enabled.
 
 The interactive menu and TUI mark entries that have a stored credential
 with `✓ authenticated`, checking the relevant vault or exposed file.
@@ -1559,8 +1560,8 @@ terok project derive myproj myproj-v2
 
 Import into the current OpenCode 2 mount. Without `--project`, the target
 is host-wide. With a project, `shared-login` and `project` use the project's
-own folders; `shared` asks before replacing the host-wide file. Neither
-command changes the configuration of older images.
+own folders; `shared` asks before replacing the host-wide file. Both commands
+target the current layout. Rebuild older images to use the imported config.
 
 ```bash
 terok config import-opencode /path/to/opencode.json

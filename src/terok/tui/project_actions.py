@@ -575,7 +575,7 @@ class ProjectActionsMixin(_MixinBase):
 
         mounts_dir, credential_set = resolve_credential_routing(project_name)
         question = shared_auth_question(
-            project_name, provider, mounts_dir, credential_set, exposed=False, api_key=True
+            project_name, provider, mounts_dir, credential_set, exposed=False
         )
         if question and not await self.push_screen_wait(
             ConfirmDestructiveScreen(question, "Host-wide API key", "Continue")
@@ -635,7 +635,7 @@ class ProjectActionsMixin(_MixinBase):
         expose = provider in exposed_credential_providers()
         mounts_dir, credential_set = resolve_credential_routing(project_name)
         question = shared_auth_question(
-            project_name, provider, mounts_dir, credential_set, exposed=expose, api_key=False
+            project_name, provider, mounts_dir, credential_set, exposed=expose
         )
         if question and not await self.push_screen_wait(
             ConfirmDestructiveScreen(question, "Host-wide login", "Continue")
