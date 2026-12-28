@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
+
+from terok_util import sanitize_tty
 
 from terok.lib.integrations.executor import (
     InputProtocolMismatch,
@@ -15,6 +17,7 @@ from terok.lib.integrations.executor import (
 )
 from terok.lib.integrations.sandbox import (
     BUNDLE_VERSION,
+    RuntimeInspectionError,
     load_sidecar,
     resolve_container_shield_version,
 )
@@ -66,12 +69,25 @@ class RecreationRequired(SystemExit):
     """The requested resume cannot proceed without replacing the container."""
 
 
+class _RestartTarget(NamedTuple):
+    """A retained container, an interrupted removal, or confirmed absence."""
+
+    inspection: ContainerInspection | None
+    removing_id: str | None = None
+
+    @property
+    def id(self) -> str | None:
+        """Pin the identity across preflight even when the writable layer is gone."""
+        return self.inspection.id if self.inspection else self.removing_id
+
+
 def task_restart(
     project_name: str, task_id: str, *, fresh: bool = False, recreate_if_needed: bool = False
 ) -> None:
     """Restart in place unless the operator explicitly allows container replacement.
 
-    *fresh* requests replacement even when resume is possible.
+    *fresh* requests replacement even when resume is possible. Only this
+    explicit request may finish a confirmed, interrupted removal.
     *recreate_if_needed* allows replacement only for a missing container,
     an obsolete protocol or a failed start. Neither can replay a headless
     prompt. Container-only state does not survive replacement.
@@ -132,7 +148,8 @@ def _make_running(
     cname = container_name(project.name, mode, task_id)
     runtime = _rt.resolve_runtime(project)
     container = runtime.container(cname)
-    inspection = _inspect_container(container)
+    target = _restart_target(container, recover_removal=fresh and mode in ("cli", "toad"))
+    inspection = target.inspection
     container_state = inspection.state if inspection is not None else None
 
     if not bounce and mode in ("cli", "toad") and inspection is None and not meta.get("mode"):
@@ -143,7 +160,7 @@ def _make_running(
         return
 
     reason: str | StartFailed | None = _recreate_reason(
-        project.name, container, inspection, fresh=fresh
+        project.name, container, target, fresh=fresh
     )
     allow_recreation = fresh or recreate_if_needed
 
@@ -202,7 +219,7 @@ def _make_running(
             meta_path,
             reason,
             image=image,
-            expected_id=inspection.id if inspection else None,
+            expected=target,
             unrestricted=unrestricted,
         )
 
@@ -255,12 +272,25 @@ def _require_retained_publication_allowed(task_id: str, meta: dict) -> None:
         )
 
 
-def _inspect_container(container: Container) -> ContainerInspection | None:
-    """Observe retained state without mistaking runtime failures for absence."""
+def _restart_target(container: Container, *, recover_removal: bool = False) -> _RestartTarget:
+    """Only explicit recreation may finish a removal that has already started."""
     try:
-        return container.inspect()
+        inspection = container.inspect()
     except RuntimeError as exc:
+        if (
+            recover_removal
+            and isinstance(exc, RuntimeInspectionError)
+            and (removing_id := container.removing_id())
+        ):
+            return _RestartTarget(None, removing_id)
         raise SystemExit(str(exc)) from exc
+    if inspection is not None and inspection.state == "removing":
+        if not recover_removal:
+            raise SystemExit(
+                f"Container {container.name} is being removed. Check its status and retry."
+            )
+        return _RestartTarget(None, inspection.id)
+    return _RestartTarget(inspection)
 
 
 def _warn_container_only_workspace(
@@ -371,7 +401,7 @@ def _refresh_clearance_mode(project: ProjectConfig, cname: str) -> None:
 
 
 def _recreate_reason(
-    project_name: str, container: Container, inspection: ContainerInspection | None, *, fresh: bool
+    project_name: str, container: Container, target: _RestartTarget, *, fresh: bool
 ) -> str | None:
     """First reason the resume rung can't be taken, or ``None`` to resume.
 
@@ -381,6 +411,9 @@ def _recreate_reason(
     Picking up a rebuilt image is the explicit job of *fresh* — the
     "recreate + restart" the caller asked for.
     """
+    if target.removing_id:
+        return "finishing interrupted removal"
+    inspection = target.inspection
     if inspection is not None:
         try:
             require_task_input_protocol(container, inspection=inspection)
@@ -586,7 +619,7 @@ def _recreate_in_place(
     reason: str | StartFailed,
     *,
     image: _LaunchImage,
-    expected_id: str | None,
+    expected: _RestartTarget,
     unrestricted: bool | None = None,
 ) -> None:
     """Tear the old container down and relaunch the task into the same name.
@@ -598,10 +631,16 @@ def _recreate_in_place(
     if mode == "toad":
         require_cleartext_opt_in(get_public_host().base, what="The task web link, token included,")
     runtime = _rt.resolve_runtime(project)
-    inspection = _inspect_container(runtime.container(cname))
+    container = runtime.container(cname)
+    current = (
+        _RestartTarget(None, container.removing_id())
+        if expected.removing_id
+        else _restart_target(container)
+    )
+    inspection = current.inspection
     # A name may have been reused while the operator answered a prompt.
     # Nor does a failed start justify removing a now-running container.
-    if (inspection.id if inspection else None) != expected_id or (
+    if current.id != expected.id or (
         isinstance(reason, StartFailed) and inspection is not None and inspection.state == "running"
     ):
         raise SystemExit(f"Container {cname} changed during restart. Check its status and retry.")
@@ -628,8 +667,8 @@ def _recreate_in_place(
             runtime.container(inspection.id).remove_stopped()
         except RuntimeError as exc:
             raise SystemExit(f"Cannot safely replace {cname}: {exc}") from exc
-    elif inspection is not None:
-        _sandbox(project).rm([inspection.id])
+    elif current.id is not None:
+        _remove_for_recreation(project, task_id, current.id)
     if unrestricted is None:
         unrestricted = meta.get("unrestricted")
     # Recreation rewrites the sidecar from scratch, so debug mode is not
@@ -640,6 +679,21 @@ def _recreate_in_place(
     debug = meta.get("debug") is True
     launch = _launch_cli if mode == "cli" else _launch_toad
     launch(project, task_id, unrestricted=unrestricted, debug=debug, image=image)
+
+
+def _remove_for_recreation(project: ProjectConfig, task_id: str, container_id: str) -> None:
+    """Retry interrupted teardown once by immutable ID, never by the reusable name."""
+    sandbox = _sandbox(project)
+    [result] = sandbox.rm([container_id])
+    if not result.removed and result.timed_out:
+        print(f"Removal of {container_id} timed out. Retrying once...", file=sys.stderr)
+        [result] = sandbox.rm([container_id])
+    if not result.removed:
+        raise SystemExit(
+            f"Cannot remove container {container_id}: {sanitize_tty(result.error or 'unknown error')}\n"
+            "No replacement was launched. Check the container status, then retry with:\n"
+            f"  terok task restart {project.name} {task_id} --recreate"
+        )
 
 
 __all__ = [

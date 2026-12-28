@@ -651,9 +651,10 @@ class TestTask:
             assert not meta.get("ready_at")
             mock_runtime.container.return_value.state = "exited"
             with (
-                unittest.mock.patch.object(restart, "_sandbox"),
+                unittest.mock.patch.object(restart, "_sandbox") as sandbox,
                 unittest.mock.patch.object(restart, "_launch_cli") as launch,
             ):
+                sandbox.return_value.rm.return_value = [unittest.mock.Mock(removed=True)]
                 restart.task_restart(project_name, task_id, fresh=True)
             launch.assert_called_once_with(
                 load_project(project_name),
