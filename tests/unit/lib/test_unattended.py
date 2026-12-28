@@ -792,6 +792,40 @@ class TestTaskFollowupHeadless:
             meta = read_task_meta(base, "proj_meta2", task_id)
             assert meta["exit_code"] == 0
 
+    def test_late_exit_read_cannot_settle_the_next_run(self, tmp_path: Path, mock_runtime) -> None:
+        """A status read of the previous run can return after the follow-up starts."""
+        from terok.lib.orchestration.tasks import TaskMeta
+        from terok.lib.orchestration.tasks.query import settle_run_exit_code
+
+        project = "proj_late_exit"
+        task_id = run_headless_request(
+            tmp_path,
+            write_runner_project(tmp_path, project),
+            HeadlessRunRequest(project, "initial", follow=False),
+        ).task_id
+        assert task_id is not None
+        task = TaskMeta(task_id=task_id, mode="run", workspace="", web_port=None)
+
+        def late_exit(*, timeout: float) -> int:
+            run_followup_request(
+                tmp_path,
+                project,
+                task_id,
+                "continue",
+                container_state=["exited", "running"],
+                follow=False,
+            )
+            return 7
+
+        mock_runtime.container.return_value.wait.side_effect = late_exit
+        with unittest.mock.patch.dict(
+            os.environ, runner_env_vars(tmp_path, tmp_path / "config.yml")
+        ):
+            settle_run_exit_code(project, task, "exited")
+
+        assert read_task_meta(tmp_path, project, task_id)["exit_code"] is None
+        assert task.exit_code is None
+
     def test_followup_preserves_name_changed_during_restart(
         self, tmp_path: Path, mock_runtime
     ) -> None:

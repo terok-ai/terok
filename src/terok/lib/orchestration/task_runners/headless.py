@@ -440,8 +440,7 @@ def task_followup_headless(
     _apply_shield_policy(project, cname, task_dir, is_restart=True)
 
     # Clear previous exit_code so effective_status shows "running" until new exit
-    meta["exit_code"] = None
-    write_task_state(meta_path, meta)
+    update_task_exit_code(project.name, task_id, None)
 
     _report_headless_result(
         project_name=project.name,

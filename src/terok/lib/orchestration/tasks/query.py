@@ -22,6 +22,7 @@ from .identity import is_task_id
 from .meta import (
     _is_safe_id_segment,
     iter_task_ids,
+    meta_path,
     read_task_meta,
     tasks_meta_dir,
     update_task_exit_code,
@@ -329,10 +330,14 @@ def settle_run_exit_code(project_name: str, task: TaskMeta, state: str | None) -
 
     cname = container_name(project_name, "run", task.task_id)
     try:
-        task.exit_code = PodmanRuntime().container(cname).wait(timeout=_EXIT_READ_TIMEOUT_S)
+        with meta_path(tasks_meta_dir(project_name), task.task_id).open("rb") as observed:
+            code = PodmanRuntime().container(cname).wait(timeout=_EXIT_READ_TIMEOUT_S)
+            if update_task_exit_code(
+                project_name, task.task_id, code, observed_fd=observed.fileno()
+            ):
+                task.exit_code = code
     except (OSError, RuntimeError):  # TimeoutError and a missing podman are OSErrors
         return
-    update_task_exit_code(project_name, task.task_id, task.exit_code)
 
 
 def get_all_task_states(
