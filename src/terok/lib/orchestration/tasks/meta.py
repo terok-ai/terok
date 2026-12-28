@@ -23,11 +23,14 @@ both files atomically. Name edits and lifecycle updates can write
 their own file independently without overwriting each other.
 """
 
+import fcntl
 import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from terok_util import open_untrusted_directory
 
 from ...core.config import archive_dir
 from ...core.paths import core_state_dir
@@ -293,20 +296,31 @@ def tasks_archive_dir(project_name: str) -> Path:
     return archive_dir() / project_name / "tasks"
 
 
-def update_task_exit_code(project_name: str, task_id: str, exit_code: int | None) -> None:
-    """Update task metadata with exit code and final status.
+def update_task_exit_code(
+    project_name: str, task_id: str, exit_code: int | None, *, observed_fd: int | None = None
+) -> bool:
+    """Record or clear the exit code, returning whether the write took effect.
 
-    Args:
-        project_name: The project name
-        task_id: The task ID
-        exit_code: The exit code from the task, or None if unknown/failed
+    A follow-up clears the code by replacing the state file, even if it
+    already said ``None``. An observer holding the old file open must not
+    publish its result over that replacement. Lock the stable directory
+    only for the comparison and write, never while waiting for a container.
     """
     meta_dir = tasks_meta_dir(project_name)
-    meta = read_task_meta(meta_dir, task_id)
-    if meta is None:
-        return
-    meta["exit_code"] = exit_code
-    write_task_state(dossier_path(meta_dir, task_id), meta)
+    if not meta_dir.is_dir():
+        return False
+    with open_untrusted_directory(meta_dir) as directory:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if observed_fd is not None and not os.path.samefile(
+            observed_fd, meta_path(meta_dir, task_id)
+        ):
+            return False
+        meta = read_task_meta(meta_dir, task_id)
+        if meta is None:
+            return False
+        meta["exit_code"] = exit_code
+        write_task_state(dossier_path(meta_dir, task_id), meta)
+        return True
 
 
 def _check_mode(meta: dict, expected: str) -> None:

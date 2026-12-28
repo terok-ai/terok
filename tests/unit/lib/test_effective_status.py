@@ -13,7 +13,15 @@ from terok_sandbox import PodmanRuntime
 
 from terok.lib.core.task_display import STATUS_DISPLAY, mode_info
 from terok.lib.core.task_state import TaskState, effective_status
-from terok.lib.orchestration.tasks import TaskMeta, get_all_task_states
+from terok.lib.orchestration.tasks import (
+    TaskMeta,
+    dossier_path,
+    get_all_task_states,
+    read_task_meta,
+    tasks_meta_dir,
+    write_task_state,
+)
+from terok.lib.orchestration.tasks.query import settle_run_exit_code
 from tests.testfs import MOCK_BASE
 
 
@@ -232,3 +240,63 @@ def test_get_all_task_states_propagates_query_failure(mock_runtime) -> None:
     """A failed batch query (``None``) propagates instead of mapping tasks to ``None`` states."""
     mock_runtime.container_states.return_value = None
     assert get_all_task_states("proj", [_task(task_id="1", mode="cli")]) is None
+
+
+@pytest.fixture
+def ended_run() -> TaskMeta:
+    """A detached run with an exit code still to collect."""
+    write_task_state(dossier_path(tasks_meta_dir("proj"), "1"), {"mode": "run"})
+    return _task(mode="run")
+
+
+@pytest.mark.parametrize("state", ["exited", "stopped"])
+def test_settle_run_exit_code_records_an_ended_run(state: str, mock_runtime, ended_run) -> None:
+    """An ended headless run's exit code is read from its container and persisted."""
+    mock_runtime.container.return_value.wait.return_value = 2
+    settle_run_exit_code("proj", ended_run, state)
+    mock_runtime.container.assert_called_once_with("proj-run-1")
+    assert ended_run.exit_code == 2
+    assert read_task_meta(tasks_meta_dir("proj"), "1")["exit_code"] == 2
+
+
+@pytest.mark.parametrize(
+    ("task", "state"),
+    [
+        pytest.param(_task(mode="cli"), "exited", id="not-a-run"),
+        pytest.param(_task(mode="run"), "running", id="still-running"),
+        pytest.param(_task(mode="run", exit_code=3), "exited", id="already-settled"),
+    ],
+)
+def test_settle_run_exit_code_reads_only_unsettled_ended_runs(
+    task: TaskMeta, state: str, mock_runtime
+) -> None:
+    """Anything but an ended run without a recorded code costs no podman call."""
+    with patch("terok.lib.orchestration.tasks.query.update_task_exit_code") as record:
+        settle_run_exit_code("proj", task, state)
+    mock_runtime.container.return_value.wait.assert_not_called()
+    record.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError(), RuntimeError("podman wait failed"), FileNotFoundError()],
+    ids=["restarted-meanwhile", "podman-error", "podman-missing"],
+)
+def test_settle_run_exit_code_leaves_an_unanswered_read_open(
+    error: Exception, mock_runtime, ended_run
+) -> None:
+    """A read that gets no exit code records nothing; the next read tries again."""
+    mock_runtime.container.return_value.wait.side_effect = error
+    settle_run_exit_code("proj", ended_run, "exited")
+    mock_runtime.container.return_value.wait.assert_called_once()
+    assert ended_run.exit_code is None
+    assert "exit_code" not in read_task_meta(tasks_meta_dir("proj"), "1")
+
+
+def test_get_all_task_states_settles_ended_runs(mock_runtime, ended_run) -> None:
+    """The batch lookup settles a finished run in place, so its status is final at once."""
+    mock_runtime.container_states.return_value = {"proj-run-1": "exited"}
+    mock_runtime.container.return_value.wait.return_value = 1
+    assert get_all_task_states("proj", [ended_run]) == {"1": "exited"}
+    ended_run.container_state = "exited"
+    assert ended_run.status == "failed"
