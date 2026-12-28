@@ -927,6 +927,26 @@ class TestAuthScreenOptions:
         screen.action_cancel()
         screen.dismiss.assert_called_once_with(None)
 
+    def test_opencode_config_retry_returns_the_active_storage_path(self, tmp_path: Path) -> None:
+        """A failed import leaves the dialog open; the importer chooses the destination."""
+        screens, _ = import_screens()
+        screen = screens.OpenCodeConfigScreen()
+        source = tmp_path / "config.json"
+        dest = tmp_path / "current" / "opencode.json"
+        screen.query_one = mock.Mock(return_value=SimpleNamespace(value=str(source)))
+        screen.notify = mock.Mock()
+        screen.dismiss = mock.Mock()
+        with mock.patch(
+            "terok.lib.api.agents.import_opencode_config",
+            side_effect=[ValueError("Invalid config"), dest],
+        ) as importer:
+            screen._submit()
+            screen.notify.assert_called_once_with("Invalid config")
+            screen.dismiss.assert_not_called()
+            screen._submit()
+        importer.assert_called_with(source)
+        screen.dismiss.assert_called_once_with(str(dest))
+
 
 class TestProjectConfigEditors:
     """The project screen reaches the project.yml and Docker snippet editors."""
@@ -1249,6 +1269,23 @@ def test_build_storage_confirmation_precedes_the_worker(answer: bool | None) -> 
         )
     else:
         app._run_console_action.assert_not_called()
+
+
+def test_storage_inspection_failure_stops_the_build() -> None:
+    """A failed inspection is not the same as a build that needs no confirmation."""
+    from terok.tui.project_actions import ProjectActionsMixin
+
+    app = mock.Mock(current_project_name="proj")
+    with (
+        mock.patch(
+            "terok.tui.project_actions.load_project", return_value=make_project(agents="all")
+        ),
+        mock.patch("terok.lib.api.agents.check_build_storage", side_effect=OSError("unreadable")),
+    ):
+        run(ProjectActionsMixin._build_project(app, "build", "Build"))
+    app.notify.assert_called_once_with("Cannot prepare build: unreadable", severity="error")
+    app.push_screen.assert_not_called()
+    app._run_console_action.assert_not_called()
 
 
 class TestSSHKeyRegistration:
