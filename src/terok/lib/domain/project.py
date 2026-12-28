@@ -232,6 +232,7 @@ def describe_pending_op(op: PendingOp) -> str:
     reasons = {
         "upstream_delete": "deleted upstream",
         "upstream_rewrite": "upstream rewrote history",
+        "diverged": "gate and upstream diverged",
         "unknown_provenance": "not on upstream; pre-dates sync tracking",
     }
     if op["lossless"]:
@@ -280,7 +281,11 @@ def summarize_gate_sync(result: GateSyncResult) -> list[str]:
 
     lines += [f"note: {note}" for note in result["notes"]]
     if not result["applied"] and not result["pending"]:
-        lines.append("gate is up to date with upstream")
+        lines.append(
+            "gate is up to date with upstream"
+            if result["upstream_url"]
+            else "nothing to sync — no upstream configured"
+        )
     return lines
 
 

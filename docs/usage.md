@@ -285,23 +285,43 @@ mode is incoherent.
 auto-sync poller) updates the gate from upstream, but only ever applies
 *safe* branch changes on its own: creating branches that appeared
 upstream and fast-forwarding existing ones.  Everything destructive — a
-branch deleted upstream (the usual squash-merge cleanup), or a
-force-pushed rewrite — is reported as a **pending change** and applied
-only after you confirm it (interactive prompt in the CLI, modal in the
-TUI, `--destructive` for scripts).  Agent branches that exist only on
-the gate are never touched, no matter how many syncs run.
+branch deleted upstream (the usual squash-merge cleanup), a force-pushed
+upstream rewrite, or a branch on which the gate and upstream diverged —
+is reported as a **pending change** and applied only after you confirm
+it (interactive prompt in the CLI, modal in the TUI, `--destructive` for
+scripts).  Agent branches that exist only on the gate are never proposed
+for a change, and neither is a branch the gate holds ahead of upstream:
+agent work you have not published yet proposes nothing as long as its
+tip holds upstream's tip.  The one exception is the first sync of a gate
+made before sync tracking existed: it cannot tell an agent branch from
+one deleted upstream, so it proposes deleting each branch upstream lacks
+(*not on upstream; pre-dates sync tracking*), once.  `--destructive`
+would apply those deletions too, so run that sync interactively.
 
 Each pending change is labelled honestly: *no gate-local commits* means
 the gate copy is exactly what upstream last advertised (nothing can be
 lost), while *would discard N gate-local commit(s)* means agent work
 sits on that branch — confirm those only when you know the work is
-merged or obsolete.
+merged or obsolete.  The reason says why the change is proposed:
+*deleted upstream*, *upstream rewrote history* (upstream no longer holds
+the tip the gate last synced), or *gate and upstream diverged* (the gate
+tip no longer holds upstream's tip: both sides gained commits, or the
+gate branch was force-pushed).  When both sides gained commits,
+publishing the agent work upstream as a merge resolves it without a
+confirmation: the next sync fast-forwards the branch.
 
-Backups are saved from both sides of the gate: before any confirmed sync
-change is applied, and — via the gate's `post-receive` hook — whenever an
-agent force-pushes or deletes a branch through the gate.  Either way the
-old tip lands under `refs/terok/backup/<branch>/…`, so nothing an agent
-overwrites is ever the last copy.  Inspect and recover with:
+Backups are saved from both sides of the gate: with every confirmed sync
+change, in the same atomic step (a change whose backup fails is not
+applied), and — via the gate's `post-receive` hook — whenever an agent
+force-pushes or deletes a branch through the gate.  Either way the
+old tip lands under `refs/terok/backup/<branch>/…`.  Two exceptions:
+with `gate.backups.enabled: false`, confirmed sync changes take no
+backup (the hook still backs up agent pushes); and the hook runs after
+git accepted the push, so a backup it cannot write only warns, naming
+the old tip.  The gate's reflog is the last resort in both cases, but
+only for a branch that still exists: git deletes a branch's reflog
+together with the branch, so the reflog cannot bring back a deleted
+branch that has no backup.  Inspect and recover with:
 
 ```bash
 terok project gate-backups myproj                 # list saved tips
@@ -310,20 +330,23 @@ terok project gate-backups myproj --delete <ref>  # drop one backup early
 terok project gate-backups myproj --prune         # expire old backups now
 ```
 
-A `--restore` is itself reversible: the tip it replaces is backed up
-first, and the branch move is compare-and-swap guarded, so a restore
+A `--restore` is itself reversible: the tip it replaces is backed up in
+the same atomic step that moves the branch (a restore whose backup fails
+does not happen), and the move is compare-and-swap guarded, so a restore
 that races an agent push fails loudly instead of clobbering the newer
-tip.  The same list/restore/delete actions are available in the TUI from
-the project screen (`B`).
+tip.  Syncs, confirmed changes, restores and backup clean-ups of one
+gate run one at a time.  The same list/restore/delete actions are
+available in the TUI from the project screen (`B`).
 
 Backups expire automatically after 30 days (checked during sync), behind
 which the gate's always-on reflog (`gc.reflogExpire`, 90 days) is the
-unnamed last resort.  Configure per project:
+unnamed last resort for the branches that still exist.  Configure per
+project:
 
 ```yaml
 gate:
   backups:
-    enabled: true        # false: rely on the gate's reflog only
+    enabled: true        # false: no backups for confirmed sync changes
     retention_days: 30   # 0: keep forever
 ```
 
