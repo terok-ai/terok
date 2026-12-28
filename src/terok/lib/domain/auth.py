@@ -205,16 +205,13 @@ def authenticate(
     it authenticates (``openai``); the latter is resolved to the former.
     """
     from ..core.config import (
-        is_claude_oauth_exposed,
-        is_codex_oauth_exposed,
+        exposed_credential_providers,
         is_login_enabled_for,
     )
 
     provider = resolve_auth_provider(provider)
 
-    expose = (provider == "claude" and is_claude_oauth_exposed()) or (
-        provider == "codex" and is_codex_oauth_exposed()
-    )
+    expose = provider in exposed_credential_providers()
 
     image: str | Callable[[], str]
     if project_name is None:

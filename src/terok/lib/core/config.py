@@ -968,6 +968,34 @@ def is_codex_oauth_exposed() -> bool:
     return is_experimental() and get_codex_expose_oauth_token()
 
 
+# ---------- Antigravity login config (agent.antigravity.*) ----------
+
+
+def get_antigravity_expose_oauth_token() -> bool:
+    """Return ``agent.antigravity.expose_oauth_token`` from global config (default False).
+
+    When True (and experimental is enabled), the real Google login is copied
+    into the shared mount and Antigravity CLI renews it itself.  There is no
+    ``allow_oauth`` counterpart: Google's Antigravity terms prohibit using its
+    OAuth tokens in third-party software outside the official runtime, so the
+    login is never routed through the vault.  A Gemini API key is.
+
+    Global config (config.yml)::
+
+        agent:
+          antigravity:
+            expose_oauth_token: true
+    """
+    antigravity = _load_validated().agent.get("antigravity")
+    config = antigravity if isinstance(antigravity, dict) else {}
+    return config.get("expose_oauth_token", False) is True
+
+
+def is_antigravity_login_exposed() -> bool:
+    """Return True when the real Google login is intentionally exposed to tasks."""
+    return is_experimental() and get_antigravity_expose_oauth_token()
+
+
 # ---------- Cross-provider OAuth gate ----------
 
 
@@ -984,6 +1012,8 @@ def exposed_credential_providers() -> frozenset[str]:
         exposed.add("claude")
     if is_codex_oauth_exposed():
         exposed.add("codex")
+    if is_antigravity_login_exposed():
+        exposed.add("antigravity")
     return frozenset(exposed)
 
 
@@ -992,7 +1022,8 @@ def is_login_enabled_for(provider: str) -> bool:
 
     Gated providers (currently claude and codex, whose login yields an OAuth
     credential) require the experimental flag plus a per-provider
-    ``allow_oauth`` or ``expose_oauth_token`` config key.  Ungated providers
+    ``allow_oauth`` or ``expose_oauth_token`` config key.  Antigravity's login
+    has the exposed mode only.  Ungated providers
     fall through to True so user-facing menus continue to surface the login
     where the underlying flow does not depend on terok's experimental gate.
     """
@@ -1000,6 +1031,8 @@ def is_login_enabled_for(provider: str) -> bool:
         return is_claude_oauth_proxied() or is_claude_oauth_exposed()
     if provider == "codex":
         return is_codex_oauth_proxied() or is_codex_oauth_exposed()
+    if provider == "antigravity":
+        return is_antigravity_login_exposed()
     return True
 
 

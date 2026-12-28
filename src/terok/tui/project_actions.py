@@ -608,10 +608,7 @@ class ProjectActionsMixin(_MixinBase):
         # bakes outdated login scripts (host-wide returns None — no warning).
         if (warning := auth_image_staleness_warning(project_name)) is not None:
             self.notify(warning, severity="warning", timeout=10)
-        from ..lib.core.config import (
-            is_claude_oauth_exposed,
-            is_codex_oauth_exposed,
-        )
+        from ..lib.core.config import exposed_credential_providers
         from ..lib.core.images import project_cli_image
 
         if project_name is None:
@@ -627,9 +624,7 @@ class ProjectActionsMixin(_MixinBase):
         else:
             image = project_cli_image(project_name)
 
-        expose = (provider == "claude" and is_claude_oauth_exposed()) or (
-            provider == "codex" and is_codex_oauth_exposed()
-        )
+        expose = provider in exposed_credential_providers()
         # Per-project projects capture into their own mount tree + vault set;
         # shared/host-wide use the global tree + "default" (same routing the
         # CLI uses, see domain.auth.resolve_credential_routing).

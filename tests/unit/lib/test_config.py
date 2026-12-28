@@ -1013,6 +1013,32 @@ def test_is_codex_oauth_not_exposed_without_experimental(
     assert cfg.is_codex_oauth_exposed() is False
 
 
+@pytest.mark.parametrize("experimental", [True, False])
+def test_antigravity_login_needs_the_experimental_exposed_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, experimental: bool
+) -> None:
+    """The Google login is offered and exposed with both flags, else neither."""
+    text = "agent:\n  antigravity:\n    expose_oauth_token: true\n"
+    if experimental:
+        text = f"experimental: true\n{text}"
+    monkeypatch.setenv("TEROK_CONFIG_FILE", str(write_config(tmp_path, text)))
+    assert cfg.is_antigravity_login_exposed() is experimental
+    assert cfg.is_login_enabled_for("antigravity") is experimental
+    assert ("antigravity" in cfg.exposed_credential_providers()) is experimental
+
+
+@pytest.mark.parametrize(
+    "agent", ["antigravity: just-a-string", "antigravity:\n    allow_oauth: true"]
+)
+def test_antigravity_login_has_no_vault_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agent: str
+) -> None:
+    """``allow_oauth`` does not enable a login that must not enter the vault."""
+    text = f"experimental: true\nagent:\n  {agent}\n"
+    monkeypatch.setenv("TEROK_CONFIG_FILE", str(write_config(tmp_path, text)))
+    assert cfg.is_login_enabled_for("antigravity") is False
+
+
 def test_is_codex_oauth_proxied_when_allowed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

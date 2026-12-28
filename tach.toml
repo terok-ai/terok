@@ -1039,6 +1039,8 @@ expose = [
     "get_codex_expose_oauth_token",
     "is_codex_oauth_proxied",
     "is_codex_oauth_exposed",
+    "get_antigravity_expose_oauth_token",
+    "is_antigravity_login_exposed",
     "exposed_credential_providers",
     "is_login_enabled_for",
     "get_vault_bypass",

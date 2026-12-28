@@ -510,6 +510,28 @@ class TestLeakedCredentialsScan:
         assert "codex" not in error_block
         assert "vibe" in error_block
 
+    def test_exposed_antigravity_login_is_announced(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Exposed Google login: a warning banner, not a leak that stops the launch."""
+        from terok.lib.orchestration.environment import _confirm_leaked_credentials
+
+        token = MOCK_BASE / "m" / "antigravity-oauth-token-unified"
+        with (
+            patch(
+                "terok.lib.integrations.executor.scan_leaked_credentials",
+                return_value=[("antigravity", token)],
+            ),
+            patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
+            patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
+            patch("terok.lib.core.config.is_antigravity_login_exposed", return_value=True),
+        ):
+            _confirm_leaked_credentials(MOCK_BASE / "mounts-antigravity")
+
+        err = capsys.readouterr().err
+        assert "Antigravity (Google) OAuth token is EXPOSED" in err
+        assert "ERROR" not in err
+
     def test_leaked_files_stop_an_unattended_launch(
         self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
