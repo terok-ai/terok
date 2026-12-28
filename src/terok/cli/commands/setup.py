@@ -347,18 +347,16 @@ def _run_image_build(*, base: str, family: str | None) -> bool:
     ``SystemExit`` from deeper code paths (e.g. a missing Dockerfile
     resource) is also absorbed for the same reason.
     """
-    from terok.lib.api.agents import BuildError, ImageBuilder, check_build_storage
+    from terok.lib.api.agents import BuildError, ImageBuilder
 
     with stage_line("Base images (L0/L1)") as s:
         try:
-            builder = ImageBuilder(base, family=family)
-            check_build_storage(None, builder, "all", rebuild=False)
-            builder.build_base()
+            ImageBuilder(base, family=family).build_base()
         except BuildError as exc:
             s.fail(str(exc))
             return False
-        except SystemExit as exc:
-            s.fail(str(exc) or "factory exited unexpectedly")
+        except SystemExit:
+            s.fail("factory exited unexpectedly")
             return False
         s.ok("built")
         return True

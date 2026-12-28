@@ -461,20 +461,20 @@ Build modes:
 - **`--full-rebuild`**: Rebuilds L0+L1+L2 with `--no-cache --pull=always`. Use when the base image or system packages need updating.
 - **`--agents <list>|all`**: One-shot override of the agent selection for this build. Does not modify `project.yml`.
 
-### Moving to OpenCode 2
+### OpenCode 2 and versioned shared mounts
 
-Refresh a project with `terok project build myproj --refresh-agents` when
-you want to switch. The command remains `opencode`; Blablador and other
-OpenCode providers switch with it. If older data exists and the new storage
-is empty, terok asks before building. Decline to keep using your existing
-image. For unattended builds, use `--yes` to accept the change.
+Run `terok project build myproj --refresh-agents` to install OpenCode 2.
+Blablador and other OpenCode providers switch with it. The build reports
+which agents use [versioned shared mounts](shared-dirs.md#storage-generations)
+without asking for confirmation.
 
-New containers using the refreshed image start with separate settings and
-history. Running tasks, ordinary restarts of retained containers, and other
-projects still using old images keep their existing storage. **Recreating**
-a task uses the project's current image, not the old container. Vault
-credentials stay in place. Terok does not copy or delete old data.
-See [Shared Directories](shared-dirs.md#storage-generations) for the paths.
+New images use separate `.g1` directories for OpenCode settings, history and
+state. This is a layout choice, not a change to the required config syntax.
+To reuse your settings, [import your existing opencode.json](#opencode-config-import).
+Terok does not move or copy old data. Vault credentials stay in place.
+
+Running tasks and ordinary restarts of retained containers keep their mounts.
+**Recreating** a task uses the project's current image and its mount layout.
 
 Start OpenCode once before launching several clients against a completely
 empty store. If two clients race to create the database, retry the failed

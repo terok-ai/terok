@@ -1241,51 +1241,18 @@ class TestActionDispatch:
         run(app_class.action_follow_logs_from_main(instance))
         instance._action_follow_logs.assert_called_once()
 
-
-@pytest.mark.parametrize("answer", [True, False, None])
-def test_build_storage_confirmation_precedes_the_worker(answer: bool | None) -> None:
-    """Only accepting the modal lets the child build with fresh agent storage."""
-    from terok.lib.util.confirm import ASSUME_YES_ENV
-    from terok.tui.project_actions import ProjectActionsMixin
-
-    app = mock.Mock(current_project_name="proj")
-    project = make_project(agents="opencode")
-    with (
-        mock.patch("terok.tui.project_actions.load_project", return_value=project),
-        mock.patch("terok.lib.api.agents.check_build_storage", return_value="New storage") as check,
-    ):
-        run(ProjectActionsMixin._build_project(app, "build_agents", "Refresh"))
-    assert check.call_args.kwargs == {"rebuild": True, "preview": True}
-    app._run_console_action.assert_not_called()
-    dialog, resume = app.push_screen.call_args.args
-    assert dialog._message == "New storage"
-    resume(answer)
-    if answer:
-        app._run_console_action.assert_called_once_with(
+    def test_agent_refresh_starts_the_worker_without_auto_approval(self) -> None:
+        """A new shared layout is informational, not permission to accept other prompts."""
+        _, app_class = import_app()
+        instance = mock.Mock(spec=app_class, current_project_name="proj")
+        instance.push_screen = mock.Mock()
+        run(app_class._action_build_agents(instance))
+        instance.push_screen.assert_not_called()
+        instance._run_console_action.assert_called_once_with(
             "terok.tui.worker_actions:build_agents",
             "proj",
-            title="Refresh",
-            env={ASSUME_YES_ENV: "1"},
+            title=mock.ANY,
         )
-    else:
-        app._run_console_action.assert_not_called()
-
-
-def test_storage_inspection_failure_stops_the_build() -> None:
-    """A failed inspection is not the same as a build that needs no confirmation."""
-    from terok.tui.project_actions import ProjectActionsMixin
-
-    app = mock.Mock(current_project_name="proj")
-    with (
-        mock.patch(
-            "terok.tui.project_actions.load_project", return_value=make_project(agents="all")
-        ),
-        mock.patch("terok.lib.api.agents.check_build_storage", side_effect=OSError("unreadable")),
-    ):
-        run(ProjectActionsMixin._build_project(app, "build", "Build"))
-    app.notify.assert_called_once_with("Cannot prepare build: unreadable", severity="error")
-    app.push_screen.assert_not_called()
-    app._run_console_action.assert_not_called()
 
 
 class TestSSHKeyRegistration:

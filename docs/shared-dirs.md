@@ -83,16 +83,17 @@ SELinux label); the workspace uses `:Z` (private label).
 
 ### Storage generations
 
-Generation zero uses the exact host directory from the roster. A positive
-generation adds `.gN` to the host name only, under either the global or
-project-private mounts directory. The image determines which generation a
-task uses. Images without a storage label use generation zero.
+An image records the shared mount layout for each installed agent. The
+generation identifies a set of directories, not an agent version. Generation
+zero uses the original host names, including for images without a storage
+label. Later generations append `.gN` under the global or project-private
+mounts directory. Paths inside the container stay the same.
 
-For example, OpenCode 1 keeps `_opencode-config`, `_opencode-data` and
-`_opencode-state` while OpenCode 2 uses the `.g1` directories above.
-Never point both at the same database. Keep old directories until no task
-or image needs them and you have backed up any data you want to retain.
-There is no automatic migration or cleanup.
+OpenCode is the first agent to use this layout. A refreshed image uses the
+`.g1` directories above. Older images still use `_opencode-config`,
+`_opencode-data` and `_opencode-state`. Terok does not copy or delete files
+between generations. Keep older directories until no task or image needs
+them and you have backed up any data you want to retain.
 
 ## SSH Key Management
 
