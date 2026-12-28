@@ -308,7 +308,7 @@ def test_dir_prints_agent_config_subdir(capsys: pytest.CaptureFixture[str]) -> N
 def test_dir_of_a_project_with_its_own_folders(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--project`` prints the directory that project's tasks mount, ready to be filled."""
+    """``--project`` prints the directory its tasks mount without creating it."""
     project = SimpleNamespace(
         credentials_scope="shared-login",
         credential_set="default",
@@ -319,7 +319,7 @@ def test_dir_of_a_project_with_its_own_folders(
         assert agents.dispatch(args) is True
     printed = Path(capsys.readouterr().out.strip())
     assert printed == project.project_mounts_dir
-    assert printed.is_dir()
+    assert not printed.exists()
 
 
 def test_dir_rejects_unknown_agent(capsys: pytest.CaptureFixture[str]) -> None:

@@ -268,6 +268,7 @@ class TestAuthenticate:
             patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
             patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
             patch("terok.lib.core.projects.load_project", return_value=fake_project),
+            patch("terok.lib.util.confirm._answered_yes", return_value=True),
             patch("terok.lib.domain.auth.Authenticator.run") as mock_auth,
         ):
             api.authenticate("claude", project_name="p1")
@@ -298,6 +299,7 @@ class TestAuthenticate:
         with (
             patch("terok.lib.domain.auth._resolve_project_auth_image") as mock_resolve_image,
             patch("terok.lib.domain.auth.load_auth_providers", return_value={"example": object()}),
+            patch("terok.lib.util.confirm._answered_yes", return_value=True),
             patch("terok.lib.core.config.sandbox_live_mounts_dir", return_value="/mnt"),
             patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
             patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
@@ -344,10 +346,12 @@ class TestAuthenticate:
             patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=False),
             patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=False),
             patch("terok.lib.core.projects.load_project", return_value=fake_project),
+            patch("terok.lib.util.confirm._answered_yes", return_value=True) as consent,
             patch("terok.lib.domain.auth.Authenticator.run") as mock_auth,
         ):
             api.authenticate("claude", project_name="p1")
 
+        assert consent.called == (scope == "shared-login")
         assert mock_auth.call_args.kwargs["mounts_dir"] == project_root / "mounts"
         assert mock_auth.call_args.kwargs["credential_set"] == credential_set
         # The per-project mounts dir is created on demand so podman doesn't

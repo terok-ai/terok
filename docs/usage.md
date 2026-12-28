@@ -803,15 +803,15 @@ Credentials are stored host-wide in the vault and shared across every
 project and task by default.
 
 ```bash
-# Host-wide auth — one login per provider, usable by every project
+# Host-wide auth — one login per provider for projects that share it
 terok auth claude
 terok auth gh
 terok auth codex
 
 # Project-scoped. OAuth uses and validates the project's L2 image.
 # API-key endpoint auth uses no container and needs no image.agents entry.
-# With credentials.scope: shared-login (new projects) or shared, the token
-# still lands in the host-wide bucket; credentials.scope: project stores it
+# With credentials.scope: shared (default) or shared-login, the token
+# belongs to the host-wide bucket; credentials.scope: project stores it
 # in the project's private vault bucket instead.
 terok auth claude --project myproj
 terok auth example --project myproj
@@ -820,9 +820,14 @@ terok auth example --project myproj
 terok auth
 ```
 
-The interactive menu marks entries that already hold a stored credential
-with `✓ authenticated` (scoped to the project's vault bucket when
-`--project` is given); the TUI's auth modal shows the same badge.
+**Selecting a project does not necessarily mean a private login.** With
+`--project`, Terok asks before a login can replace a host-wide credential.
+The default answer is **No**. The launch flag `--yes` does not grant consent.
+An exposed Claude or Codex OAuth login follows the project's folders instead
+of the vault, so a project with private folders needs its own exposed login.
+
+The interactive menu and TUI mark entries that have a stored credential
+with `✓ authenticated`, checking the relevant vault or exposed file.
 Re-authenticating a badged entry replaces the stored credential — the
 single-provider form prints a heads-up first. When the vault can't be
 read — not yet provisioned or currently sealed — both surfaces say so
@@ -885,6 +890,27 @@ handle stays in place for the task's other agents, so the task carries a
 claude-only signal for it.  `claude --provider anthropic` still reaches the
 model through the vault.  Store an API key with `terok auth claude`, or turn
 routing back on.
+
+### Agent folders and logins
+
+Open **Agent folders and logins** from **Auth** or the TUI command palette.
+The first row is the host. Each project row shows the folders, vault and
+provider logins its next task will use. A check mark means a login is present,
+not that the vendor has verified it. A dash means missing; `?` means the
+vault could not be read.
+
+- Use the arrow keys to inspect a cell. The detail pane lists other projects
+  using the same login. Press **Enter** on a provider to authenticate.
+- Press **s** on a project to preview and confirm a
+  [sharing policy](shared-dirs.md#shared-agent-configuration-directories).
+  It applies to the whole project, not just the highlighted provider.
+  Choose `project` for separate folders **and** logins, or `shared-login`
+  for separate folders with shared vault logins. The default is `shared`.
+- Press **i** to [import an OpenCode config](#opencode-config-import)
+  for the selected row, **r** to refresh or **Esc** to return.
+
+Changing the policy does not move or delete files or credentials. Recreate
+existing containers to pick up new mounts and start new headless tasks.
 
 ### Vault passphrase backend
 
@@ -1531,11 +1557,14 @@ terok project derive myproj myproj-v2
 
 ### OpenCode Config Import
 
-Import an OpenCode config file into the **current shared** OpenCode 2 mount.
-This does not update project-private mounts or the configuration of older images:
+Import into the current OpenCode 2 mount. Without `--project`, the target
+is host-wide. With a project, `shared-login` and `project` use the project's
+own folders; `shared` asks before replacing the host-wide file. Neither
+command changes the configuration of older images.
 
 ```bash
 terok config import-opencode /path/to/opencode.json
+terok config import-opencode /path/to/opencode.json --project myproj
 ```
 
 ### Editing Configuration in the TUI

@@ -848,7 +848,7 @@ _OAUTH_CREDENTIAL_TYPE = "oauth"
 
 
 def _check_agent_credentials() -> _CheckResult:
-    """Warn when a project's default agent has no credential the vault could relay.
+    """Warn when a project's default agent has no login in its vault or exposed file.
 
     In-container login is no fallback: the egress firewall keeps every
     vault-relayed provider host (``api.anthropic.com`` and the like) for the
@@ -903,12 +903,18 @@ def _check_agent_credentials() -> _CheckResult:
 
 
 def _missing_credentials() -> list[tuple[str | None, str, str]] | None:
-    """Each needed credential the vault does not hold, or ``None`` when the vault cannot be read.
+    """Missing logins, or ``None`` when a needed vault entry cannot be checked.
 
     A gap comes as (scope, entry, shown): the project whose own set lacks it
     (``None`` for the host-wide set), its auth entry, and how the row names it.
     """
-    from terok.lib.api.agents import authenticated_entries, load_auth_providers
+    from terok.lib.api.agents import (
+        authenticated_entries,
+        exposed_login_entries,
+        load_auth_providers,
+    )
+
+    from ...lib.core.config import exposed_credential_providers
 
     entries = load_auth_providers()
     authed: dict[str | None, frozenset[str] | None] = {}
@@ -920,7 +926,9 @@ def _missing_credentials() -> list[tuple[str | None, str, str]] | None:
             authed[scoped] = authenticated_entries(scoped)
         stored = authed[scoped]
         if stored is None:
-            return None
+            if entry not in exposed_credential_providers():
+                return None
+            stored = exposed_login_entries(scoped)
         if entry not in stored:
             missing.append((scoped, entry, shown))
     return missing
@@ -954,18 +962,21 @@ def _credential_needs() -> dict[tuple[str | None, str], str]:
     With no project yet, the global default agent is what a task would run,
     against the host-wide set.
     """
-    from ...lib.core.config import get_global_default_agent
+    from ...lib.core.config import exposed_credential_providers, get_global_default_agent
     from ...lib.core.projects import discover_projects
 
     needs: dict[tuple[str | None, str], str] = {}
     # ``discover_projects``, not ``list_projects``: broken projects are
     # another row's news, and this one must not print their warnings again.
     projects, _broken = discover_projects()
+    exposed = exposed_credential_providers()
     for project in projects:
         entry = _default_auth_entry(project)
-        # Shared-scope projects read one host-wide bucket, so a credential
-        # missing there is one finding however many projects need it.
-        scoped = project.name if project.credentials_scope == "project" else None
+        # Exposed OAuth follows the folders, not the vault namespace.
+        private = project.credentials_scope == "project" or (
+            project.credentials_scope == "shared-login" and entry in exposed
+        )
+        scoped = project.name if private else None
         needs.setdefault((scoped, entry), f"{entry} (project {scoped})" if scoped else entry)
     if not needs:
         entry = get_global_default_agent() or "claude"

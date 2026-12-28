@@ -645,15 +645,15 @@ def _wizard_project(**answers: str) -> ProjectConfig:
     return load_project("fresh")
 
 
-def test_a_new_project_uses_the_host_wide_login_in_its_own_folders() -> None:
-    """The wizard's defaults, launched up to the container spec, with no login of its own."""
+def test_shared_login_uses_the_host_wide_login_in_its_own_folders() -> None:
+    """A project opting into its own folders can use the host-wide vault login."""
     import json
 
     from terok_sandbox import SandboxConfig
 
     from terok.lib.orchestration.environment import build_task_env_and_volumes
 
-    project = _wizard_project()
+    project = _wizard_project(credentials_scope="shared-login")
 
     db = SandboxConfig().open_credential_db()
     login = {"type": "oauth", "access_token": "real-token", "subscription_type": "max"}
@@ -671,7 +671,7 @@ def test_a_new_project_uses_the_host_wide_login_in_its_own_folders() -> None:
     shadow = mounted["/home/dev/.claude/.credentials.json"]
     assert json.loads(shadow.host_path.read_text())["claudeAiOauth"]["subscriptionType"] == "max"
     assert not any("real-token" in p.read_text() for p in folder.iterdir())
-    assert project.shield_down_on_task_run is False
+    assert project.shield_down_on_task_run is True
 
 
 _REAL_LOGIN = '{"claudeAiOauth": {"accessToken": "real-token", "refreshToken": "real-refresh"}}'
@@ -712,7 +712,7 @@ def test_an_exposed_login_serves_all_projects_from_one_folder(
 
     if origin == "wizard":
         project = _wizard_project()
-        assert project.shield_down_on_task_run is False
+        assert project.shield_down_on_task_run is True
     else:
         write_project_yaml("old", "project:\n  name: old\n  security_class: online\n")
         project = load_project("old")

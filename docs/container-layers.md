@@ -72,9 +72,10 @@ selection. Old unverified pointers are ignored, not imported. Rebuild and
 recreate the task container to install the hook helper and ACP adapter.
 Initial instructions and agent-history tracking are unchanged.
 
-Projects from the new-project wizard have agent mounts of their own and use the
-host-wide logins (`credentials.scope: shared-login` in `project.yml`). `project`
-separates the logins too; without the key, a project uses the host-wide mounts.
+By default, projects share host-wide agent mounts and logins. Set
+[`credentials.scope`](shared-dirs.md#shared-agent-configuration-directories)
+to `shared-login` for private mounts or `project` for private mounts and
+private vault logins. Exposed logins always follow the mounts.
 The tasks of a project share its mounts in every case, unless the project is
 sealed. There is no `credentials.scope: task` option;
 `project.isolation: sealed` copies data instead of bind-mounting it and is

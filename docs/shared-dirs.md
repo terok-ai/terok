@@ -50,11 +50,11 @@ tools find their config on startup.  They are created automatically
 on first task launch.  `credentials.scope` in `project.yml` selects which
 directories the project's tasks mount and which logins they use:
 
-| `credentials.scope` | Agent directories | Logins | Used by |
+| `credentials.scope` | Agent directories | Vault logins | Exposed OAuth logins |
 |---|---|---|---|
-| `shared-login` | the project's own, `<project dir>/mounts` | host-wide | projects from the new-project wizard |
-| `project` | the project's own, `<project dir>/mounts` | the project's own (`terok auth --project <name>`) | your choice |
-| `shared` | host-wide, `<sandbox_live_dir>/mounts` (override via `TEROK_SANDBOX_LIVE_DIR`) | host-wide | projects without the key |
+| `shared` (default) | host-wide, `<sandbox_live_dir>/mounts` (override via `TEROK_SANDBOX_LIVE_DIR`) | host-wide | host-wide |
+| `project` | private, `<project dir>/mounts` | private | private |
+| `shared-login` | private, `<project dir>/mounts` | host-wide | private |
 
 A task can write to these directories, and the agents of later tasks read
 settings, skills and history from them.  With directories of its own, a project
@@ -62,22 +62,29 @@ keeps that among its own tasks.  With `shared`, it reaches the agents of every
 other `shared` project.  A sealed task gets a copy of the directories, so what
 it writes reaches no other task.
 
-To move an existing project, set `scope: shared-login`.  A container keeps the
+To separate folders without changing vault logins, switch from `shared` to
+`shared-login` in the [login matrix](usage.md#agent-folders-and-logins)
+or in `project.yml`. A container keeps the
 directories that it was created with: recreate the CLI and Toad tasks
 (`terok task restart <project> <task> --recreate`), and start new headless ones.
 The new directories start without the history, settings and skills of the
 host-wide ones.  Copy what the project needs: `terok agents dir claude --project
 <name>` prints where it goes, `terok agents dir claude` where the host-wide one
-is.  You do not have to log in again.
+is. Vault logins still work. For a separate vault login too, choose `project`
+and authenticate with `terok auth <provider> --project <name>`.
 
 An exposed login (`agent.<name>.expose_oauth_token`, for Claude and Codex) is a
 file in the agent directories, not in the vault.  The agent reads and renews it
 there, and the firewall allows the provider's hosts for it.
 
-- With `shared`, all tasks use the one host-wide directory and the one login in
-  it.  The wizard recommends this scope while a login is exposed.
+- With `shared`, all tasks use the one host-wide directory and the one login in it.
 - A project with its own directories needs a login of its own:
-  `terok auth <name> --project <project>`.  The launch warns while it has none.
+  `terok auth <name> --project <project>`. A missing default login triggers a
+  warning. With `project`, a launch stops if there are no logins at all.
+
+`terok vault clean` leaves intentionally exposed logins in place. To clean
+accidental leaks in private folders, use
+`terok vault clean --mounts "$(terok agents dir --project myproj)"`.
 
 > **Trust boundary:** Mount directories are intentionally separated from the
 > vault credential store (`~/.local/share/terok/vault/`) since containers have

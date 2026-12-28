@@ -56,7 +56,7 @@ def wizard_values(
     default_branch: str = "main",
     agents: str | None = None,
     user_snippet: str = "",
-    credentials_scope: str = "shared-login",
+    credentials_scope: str = "shared",
     egress_sets: str = "recommended",
     shared_dir: str = "yes",
     gpus: str = "",
@@ -823,19 +823,13 @@ class TestEgressSetsQuestion:
         import yaml
 
         parsed = yaml.safe_load(render_project_yaml(wizard_values(egress_sets=answer)))
-        assert parsed["shield"].get("sets") == sets
+        assert parsed.get("shield", {}).get("sets") == sets
 
 
-def test_own_folders_with_the_host_wide_login_are_offered_first() -> None:
-    """The first choice is the one the TUI preselects."""
-    slugs = [c.slug for c in _q("credentials_scope").resolve_choices()]
-    assert slugs == ["shared-login", "project", "shared"]
-    with patch(
-        "terok.lib.core.config.exposed_credential_providers", return_value=frozenset({"claude"})
-    ):
-        choices = _q("credentials_scope").resolve_choices()
-    assert {c.slug for c in choices} == set(slugs)
-    assert choices[0].slug == "shared"
+def test_shared_is_still_the_first_scope() -> None:
+    """Keep the CLI choice numbers and TUI preselection when adding shared-login."""
+    choices = _q("credentials_scope").resolve_choices()
+    assert [c.slug for c in choices] == ["shared", "project", "shared-login"]
     assert [c.slug for c in choices if "recommended" in c.label] == ["shared"]
 
 

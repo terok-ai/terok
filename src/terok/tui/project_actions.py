@@ -570,14 +570,20 @@ class ProjectActionsMixin(_MixinBase):
     async def _auth_via_api_key(self, provider: str, *, project_name: str | None) -> None:
         """Collect an API key via a Textual modal and store it in the vault."""
         from ..lib.api import resolve_credential_routing, store_api_key
-        from .screens import ApiKeyEntryScreen
+        from ..lib.api.agents import shared_auth_question
+        from .screens import ApiKeyEntryScreen, ConfirmDestructiveScreen
 
+        mounts_dir, credential_set = resolve_credential_routing(project_name)
+        question = shared_auth_question(
+            project_name, provider, mounts_dir, credential_set, exposed=False, api_key=True
+        )
+        if question and not await self.push_screen_wait(
+            ConfirmDestructiveScreen(question, "Host-wide API key", "Continue")
+        ):
+            return
         key = await self.push_screen_wait(ApiKeyEntryScreen(provider))
         if not key:
             return
-        # Per-project projects store under their own vault set; shared/host-wide
-        # land in "default".  Same routing the CLI uses (see domain.auth).
-        _mounts_dir, credential_set = resolve_credential_routing(project_name)
         try:
             store_api_key(provider, key, credential_set=credential_set)
         except Exception as exc:  # noqa: BLE001 - surface every storage failure
@@ -608,11 +614,10 @@ class ProjectActionsMixin(_MixinBase):
         # bakes outdated login scripts (host-wide returns None — no warning).
         if (warning := auth_image_staleness_warning(project_name)) is not None:
             self.notify(warning, severity="warning", timeout=10)
-        from ..lib.core.config import (
-            is_claude_oauth_exposed,
-            is_codex_oauth_exposed,
-        )
+        from ..lib.api.agents import shared_auth_question
+        from ..lib.core.config import exposed_credential_providers
         from ..lib.core.images import project_cli_image
+        from .screens import ConfirmDestructiveScreen
 
         if project_name is None:
             image = find_host_auth_image(provider)
@@ -627,13 +632,15 @@ class ProjectActionsMixin(_MixinBase):
         else:
             image = project_cli_image(project_name)
 
-        expose = (provider == "claude" and is_claude_oauth_exposed()) or (
-            provider == "codex" and is_codex_oauth_exposed()
-        )
-        # Per-project projects capture into their own mount tree + vault set;
-        # shared/host-wide use the global tree + "default" (same routing the
-        # CLI uses, see domain.auth.resolve_credential_routing).
+        expose = provider in exposed_credential_providers()
         mounts_dir, credential_set = resolve_credential_routing(project_name)
+        question = shared_auth_question(
+            project_name, provider, mounts_dir, credential_set, exposed=expose, api_key=False
+        )
+        if question and not await self.push_screen_wait(
+            ConfirmDestructiveScreen(question, "Host-wide login", "Continue")
+        ):
+            return
         # ``prepare_login`` raises ``SystemExit`` only for an unknown or
         # login-less provider — both already excluded by ``_run_auth_flow``
         # before we get here, so no defensive catch is needed.  An
@@ -1277,7 +1284,7 @@ class ProjectActionsMixin(_MixinBase):
 
     # ---------- OpenCode config import ----------
 
-    async def _action_import_opencode_config(self) -> None:
+    async def _action_import_opencode_config(self, project_name: str | None = None) -> None:
         """Push the OpenCode config import modal and handle the result."""
         from .screens import OpenCodeConfigScreen
 
@@ -1286,7 +1293,7 @@ class ProjectActionsMixin(_MixinBase):
             if result:
                 self.notify(f"OpenCode config imported to {result}")
 
-        await self.push_screen(OpenCodeConfigScreen(), _on_result)
+        await self.push_screen(OpenCodeConfigScreen(project_name), _on_result)
 
     # --- Project wizard ---
 

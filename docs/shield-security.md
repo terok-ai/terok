@@ -22,12 +22,10 @@ This page explains **what you lose** when the shield is weakened or absent.
 
 **Which state a task starts in** is set by `shield.down_on_task_run`:
 
-- The new-project wizard writes `false` to `project.yml`, so the tasks of a new
-  project start **up**, with the egress sets that you chose.
-- A project without the key follows `config.yml`, where the default is `true`:
-  its tasks start **down** until you raise the shield.  Projects created before
-  the wizard wrote the key are in this group.  To move one, set
-  `down_on_task_run: false` and grant the hosts that it needs;
+- By default tasks start **down** (`true`). The wizard inherits this setting
+  from `config.yml`. Choosing egress sets does not raise the shield.
+- To start tasks **up**, set `down_on_task_run: false` under `shield:` in
+  `config.yml` or in one project's `project.yml` and grant the hosts it needs.
   [`terok shield harvest`](#reading-back-what-a-task-needed) lists them.
 
 The setting applies when a task's container is created.  An existing task keeps

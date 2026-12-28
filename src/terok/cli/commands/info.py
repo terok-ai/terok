@@ -13,7 +13,7 @@ Exposes the ``terok config`` subcommand group:
   or ``project`` (project.yml), introspected directly from the Pydantic
   models, with types/defaults/descriptions.  ``--json`` emits raw JSON Schema.
 - ``config import-opencode`` — copy a user's ``opencode.json`` into the
-  current shared configuration mount for plain ``opencode``.
+  current host-wide or project configuration mount for plain ``opencode``.
 """
 
 from __future__ import annotations
@@ -106,9 +106,13 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     # config import-opencode
     p_import_oc = config_sub.add_parser(
         "import-opencode",
-        help="Import an OpenCode config file into the shared opencode mount",
+        help="Import an OpenCode config into the current host or project mount",
     )
     p_import_oc.add_argument("file", help="Path to an opencode.json file to import")
+    set_completer(
+        p_import_oc.add_argument("--project", help="Use the agent folders of this project"),
+        _complete_project_names,
+    )
 
 
 def dispatch(args: argparse.Namespace) -> bool:
@@ -125,7 +129,7 @@ def dispatch(args: argparse.Namespace) -> bool:
         case "schema":
             _cmd_config_schema(args.scope, args.as_json)
         case "import-opencode":
-            _cmd_import_opencode(args.file)
+            _cmd_import_opencode(args.file, args.project)
         case _:  # pragma: no cover - required=True makes argparse enforce this
             return False
     return True
@@ -472,14 +476,18 @@ def _default_pieces(prop: dict[str, Any], is_required: bool) -> tuple[str, str]:
 # ── config import-opencode ─────────────────────────────────────────────
 
 
-def _cmd_import_opencode(file_path: str) -> None:
-    """Import an ``opencode.json`` into the current shared OpenCode mount."""
-    from terok.lib.api.agents import import_opencode_config
+def _cmd_import_opencode(file_path: str, project_name: str | None) -> None:
+    """Import into the selected folders, confirming a project write to a shared store."""
+    from terok.lib.api.agents import import_opencode_config, opencode_import_target
+    from terok.lib.util.confirm import confirm_shared_write
 
     try:
-        dest = import_opencode_config(Path(file_path).expanduser())
+        target, question = opencode_import_target(project_name)
+        if question:
+            confirm_shared_write(question)
+        dest = import_opencode_config(Path(file_path).expanduser(), destination=target)
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     print(f"Imported OpenCode config to: {dest}")
-    print("This config will be used by plain 'opencode' inside task containers.")
+    print("Applies to plain OpenCode tasks using this mount.")
     print(f"To edit further: $EDITOR {dest}")

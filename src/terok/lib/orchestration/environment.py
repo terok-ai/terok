@@ -69,13 +69,13 @@ def project_mounts_dir(project: ProjectConfig) -> Path:
     return project.project_mounts_dir
 
 
-def _exposed_logins(project: ProjectConfig, roster: AgentRoster) -> frozenset[str]:
-    """The agents whose login is exposed and is there, in the folders that *project* mounts."""
+def exposed_logins(mounts_dir: Path, roster: AgentRoster | None = None) -> frozenset[str]:
+    """Which exposed providers have a real login file in these agent folders?"""
     from terok.lib.integrations.executor import scan_leaked_credentials
 
     if not (exposed := exposed_credential_providers()):
         return frozenset()
-    held = scan_leaked_credentials(project_mounts_dir(project), roster=roster)
+    held = scan_leaked_credentials(mounts_dir, roster=roster)
     return exposed & {agent for agent, _ in held}
 
 
@@ -103,7 +103,9 @@ def _check_project_credentials_present(project: ProjectConfig, roster: AgentRost
 
     from terok.lib.integrations.executor import list_authenticated_agents
 
-    if list_authenticated_agents(scope=project.credential_set) or _exposed_logins(project, roster):
+    if list_authenticated_agents(scope=project.credential_set) or exposed_logins(
+        project_mounts_dir(project), roster
+    ):
         return
 
     agent = project.default_agent or "claude"
@@ -484,7 +486,8 @@ def _warn_unready_default_agent(
     if (
         not selected_provider
         and project.credentials_scope != "shared"
-        and agent in exposed_credential_providers() - _exposed_logins(project, roster)
+        and agent in exposed_credential_providers()
+        and agent not in exposed_logins(project_mounts_dir(project), roster)
     ):
         lines = [
             f"Warning: {agent} has no login in this project's own agent folders.  "

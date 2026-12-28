@@ -6,6 +6,7 @@
 """Full-page and modal Textual screens for the terok TUI."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from textual import events, screen
@@ -497,6 +498,7 @@ class AuthActionsScreen(screen.ModalScreen[str | None]):
             Option(p.label, id=f"auth_{p.name}") for p in self._auth_providers.values()
         ]
         options.append(None)
+        options.append(Option("Agent folders and logins", id="login_routing"))
         options.append(Option("Import OpenCode config", id="import_opencode_config"))
         with Vertical(id="auth-dialog") as dialog:
             yield OptionList(*options, id="auth-actions-list")
@@ -556,7 +558,7 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
     """Modal for entering a file path to import as OpenCode config.
 
     Validates that the file exists and contains valid JSON, then copies it
-    to the current shared OpenCode config mount.  Dismisses with the
+    to the selected OpenCode config mount.  Dismisses with the
     destination path on success, or ``None`` if cancelled.
     """
 
@@ -594,6 +596,11 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
     }
     """
 
+    def __init__(self, project_name: str | None = None) -> None:
+        """A project action follows its folders; a host action ignores project selection."""
+        super().__init__()
+        self._project_name = project_name
+
     def compose(self) -> ComposeResult:
         """Build the file path input and OK/Cancel buttons."""
         with Vertical(id="opencode-config-dialog") as dialog:
@@ -624,19 +631,33 @@ class OpenCodeConfigScreen(screen.ModalScreen[str | None]):
         self._submit()
 
     def _submit(self) -> None:
-        """Validate the file path and copy the config to the shared mount."""
-        from pathlib import Path
+        """Ask before a project action replaces the host-wide OpenCode config."""
+        from ..lib.api.agents import opencode_import_target
 
-        from ..lib.api.agents import import_opencode_config
-
-        inp = self.query_one("#opencode-config-input", Input)
-        raw = inp.value.strip()
+        raw = self.query_one("#opencode-config-input", Input).value.strip()
         if not raw:
             self.notify("File path cannot be empty.")
             return
+        try:
+            target, question = opencode_import_target(self._project_name)
+        except (SystemExit, OSError, ValueError) as exc:
+            self.notify(str(exc), severity="error", markup=False)
+            return
+        source = Path(raw).expanduser()
+        if question:
+            self.app.push_screen(
+                ConfirmDestructiveScreen(question, "Host-wide OpenCode config", "Import"),
+                lambda accepted: self._import(source, target) if accepted else None,
+            )
+        else:
+            self._import(source, target)
+
+    def _import(self, source: Path, target: Path) -> None:
+        """Write to the exact path shown, even if the project changes during confirmation."""
+        from ..lib.api.agents import import_opencode_config
 
         try:
-            dest = import_opencode_config(Path(raw).expanduser())
+            dest = import_opencode_config(source, destination=target)
         except (OSError, ValueError) as exc:
             self.notify(str(exc))
             return

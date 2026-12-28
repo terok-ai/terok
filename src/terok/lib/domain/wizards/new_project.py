@@ -25,7 +25,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -385,25 +385,6 @@ def _slugify_project_name(raw: str) -> str:
 _AGENTS_ALL = "all"
 
 
-def _load_scope_choices() -> tuple[Choice, ...]:
-    """The values of ``credentials.scope``, the recommended one first.
-
-    That is folders of the project's own, unless a login is exposed: then the
-    host-wide folder is the login, and all tasks share the one that exists.
-    """
-    from ...core.config import exposed_credential_providers
-
-    own_folders = Choice("shared-login", "Own agent folders, host-wide logins")
-    own_logins = Choice("project", "Own agent folders, own logins")
-    host_wide = Choice("shared", "Host-wide agent folders and logins")
-    first, *others = (
-        (host_wide, own_logins, own_folders)
-        if exposed_credential_providers()
-        else (own_folders, own_logins, host_wide)
-    )
-    return replace(first, label=f"{first.label} (recommended)"), *others
-
-
 def _load_agent_choices() -> tuple[Choice, ...]:
     """Return one [`Choice`][terok.lib.domain.wizards.new_project.Choice] per roster ``kind: agent`` entry.
 
@@ -500,14 +481,16 @@ QUESTIONS: tuple[Question, ...] = (
         kind="choice",
         prompt="Agent folders and logins for this project",
         help=(
-            "Tasks write to their agents' folders: settings, history, skills.  "
-            "With folders of its own, a task here cannot change what the agents "
-            "of another project read, and the host-wide logins still work.  "
-            "Own logins have to be set up with ``terok auth --project <name>``.  "
-            "An exposed login is a file in the agent's folder, so with folders of "
-            "its own the project needs one of its own."
+            "Agent folders hold settings, history and skills. Private folders start "
+            "empty. A project can reuse host-wide vault logins or keep its own "
+            "with ``terok auth --project <name>``. Exposed OAuth logins live in "
+            "the folders, so private folders always need their own exposed login."
         ),
-        choices_loader=_load_scope_choices,
+        choices=(
+            Choice("shared", "Host-wide agent folders and logins (recommended)"),
+            Choice("project", "Private agent folders and private logins"),
+            Choice("shared-login", "Private agent folders, host-wide vault logins"),
+        ),
         required=True,
     ),
     Question(
@@ -853,7 +836,7 @@ def render_project_yaml(values: dict) -> str:
         # inherits the global default written by ``terok agents set``.
         "AGENTS": values.get("agents", ""),
         "CREDENTIALS_SCOPE": values["credentials_scope"],
-        # ``"none"`` renders a commented hint instead of a ``sets:`` line —
+        # ``"none"`` renders a commented hint instead of a ``shield:`` block —
         # an unset ``shield.sets`` grants no curated set.
         "SHIELD_SETS": values["egress_sets"],
         "SHARED_DIR": values["shared_dir"],

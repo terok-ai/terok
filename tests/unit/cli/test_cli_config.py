@@ -251,7 +251,9 @@ class TestConfigDispatch:
 
         from terok.cli.commands.info import dispatch
 
-        args = argparse.Namespace(cmd="config", config_cmd="import-opencode", file="/tmp/oc.json")
+        args = argparse.Namespace(
+            cmd="config", config_cmd="import-opencode", file="/tmp/oc.json", project=None
+        )
         with patch("terok.cli.commands.info._cmd_import_opencode") as mock:
             assert dispatch(args) is True
-        mock.assert_called_once_with("/tmp/oc.json")
+        mock.assert_called_once_with("/tmp/oc.json", None)

@@ -865,7 +865,10 @@ class TestAuthScreenOptions:
         screen = screens.AuthActionsScreen()
         (option_list,) = list(screen.compose())
         ids = [opt._stub_kwargs.get("id") for opt in option_list._stub_args if opt is not None]
-        assert ids == [f"auth_{name}" for name in auth_providers] + ["import_opencode_config"]
+        assert ids == [f"auth_{name}" for name in auth_providers] + [
+            "login_routing",
+            "import_opencode_config",
+        ]
 
     def test_auth_screen_loads_current_endpoint_providers(self) -> None:
         """Opening the modal reads endpoint providers added after TUI startup."""
@@ -878,7 +881,7 @@ class TestAuthScreenOptions:
 
         (option_list,) = list(screen.compose())
         ids = [opt._stub_kwargs.get("id") for opt in option_list._stub_args if opt is not None]
-        assert ids == ["auth_example", "import_opencode_config"]
+        assert ids == ["auth_example", "login_routing", "import_opencode_config"]
 
     def test_auth_screen_badges_authenticated_entries(self) -> None:
         """Stored-credential entries get their option prompt badged."""
@@ -944,7 +947,7 @@ class TestAuthScreenOptions:
             screen.notify.assert_called_once_with("Invalid config")
             screen.dismiss.assert_not_called()
             screen._submit()
-        importer.assert_called_with(source)
+        importer.assert_called_with(source, destination=mock.ANY)
         screen.dismiss.assert_called_once_with(str(dest))
 
 
@@ -1198,8 +1201,9 @@ class TestActionDispatch:
         """Import opencode config action routes to the handler."""
         _, app_class = import_app()
         instance = mock.Mock(spec=app_class)
+        instance.current_project_name = "demo"
         run(app_class._handle_project_action(instance, "import_opencode_config"))
-        instance._action_import_opencode_config.assert_called_once()
+        instance._action_import_opencode_config.assert_awaited_once_with("demo")
 
     @pytest.mark.parametrize(("action", "handler"), _task_action_cases())
     def test_task_action_dispatch_all(self, action: str, handler: str) -> None:
@@ -1565,6 +1569,27 @@ class TestAuthFlow:
             run(mixin._auth_via_api_key(instance, "claude", project_name=None))
         store.assert_called_once_with("claude", "sk-test-key", credential_set="default")
         instance.notify.assert_called_once()
+
+    @pytest.mark.parametrize("method", ["_auth_via_api_key", "_auth_via_login"])
+    def test_declining_host_write_stops_before_capture(self, method: str) -> None:
+        """A project-scoped request must not silently change the host-wide account."""
+        mixin = self._get_mixin()
+        instance = mock.Mock(spec=mixin)
+        instance.push_screen_wait = mock.AsyncMock(return_value=False)
+        with (
+            mock.patch(
+                "terok.lib.api.resolve_credential_routing", return_value=(MOCK_BASE, "default")
+            ),
+            mock.patch("terok.lib.api.auth_image_staleness_warning", return_value=None),
+            mock.patch("terok.lib.api.store_api_key") as store,
+            mock.patch("terok.lib.api.Authenticator") as authenticator,
+        ):
+            run(getattr(mixin, method)(instance, "claude", project_name="demo"))
+        instance.push_screen_wait.assert_awaited_once()
+        dialog = instance.push_screen_wait.await_args.args[0]
+        assert "host-wide vault" in dialog._message
+        store.assert_not_called()
+        authenticator.assert_not_called()
 
     def test_api_key_empty_is_noop(self) -> None:
         """A cancelled / empty key form stores nothing."""
@@ -2106,6 +2131,18 @@ class TestGlobalAuthBinding:
         instance = mock.Mock(spec=app_class)
         run(app_class._on_authenticate_result(instance, "import_opencode_config"))
         instance._action_import_opencode_config.assert_awaited_once()
+
+    def test_matrix_routes_to_the_chosen_project(self) -> None:
+        """The sidebar project and the matrix row are independent."""
+        _, app_class = import_app()
+        instance = mock.Mock(spec=app_class)
+        instance.current_project_name = "other"
+        run(app_class._on_authenticate_result(instance, "login_routing"))
+        instance.action_login_routing.assert_awaited_once()
+        run(app_class._on_login_routing_result(instance, ("codex", "demo")))
+        instance._run_auth_flow.assert_called_once_with("codex", "demo")
+        run(app_class._on_login_routing_result(instance, ("import_opencode_config", "demo")))
+        instance._action_import_opencode_config.assert_awaited_once_with("demo")
 
     def test_on_authenticate_result_ignores_cancel(self) -> None:
         """Esc on the modal returns ``None`` — handler is a no-op."""

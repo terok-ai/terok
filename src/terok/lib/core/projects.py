@@ -737,6 +737,18 @@ def _resolve_project(raw: RawProjectYaml, root: Path, project_name: str) -> Proj
         raise SystemExit(f"Invalid {_PROJECT_YML} ({cfg_path}): {exc}") from exc
 
 
+def set_project_credential_scope(project_name: str, scope: str, *, expected: str) -> None:
+    """Switch future launches to *scope* without moving any files or credentials."""
+    from terok.lib.integrations.sandbox import yaml_update_section
+
+    from .yaml_schema import RawCredentialsSection
+
+    value = RawCredentialsSection.model_validate({"scope": scope})
+    if load_project(project_name).credentials_scope != expected:
+        raise ValueError("The project's login settings changed. Refresh and try again.")
+    yaml_update_section(project_config_path(project_name), "credentials", {"scope": value.scope})
+
+
 def set_project_image_agents(project_name: str, selection: str) -> Path:
     """Write *selection* into the project's ``project.yml`` under ``image.agents``.
 

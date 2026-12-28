@@ -38,6 +38,12 @@ def confirm_or_exit(question: str, *, hint: str) -> None:
         raise SystemExit(hint)
 
 
+def confirm_shared_write(question: str) -> None:
+    """Require an explicit answer; launch-wide --yes does not cover shared writes."""
+    if not _answered_yes(question):
+        raise SystemExit(f"{question} No host-wide changes made.")
+
+
 def _answered_yes(question: str) -> bool:
     """Ask the TUI that runs this action, else the terminal; no way to ask is a no."""
     if (channel := os.environ.get(QUESTION_FD_ENV)) is not None:

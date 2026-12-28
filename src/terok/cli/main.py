@@ -446,9 +446,18 @@ def _build_wired_tree() -> CommandTree:
     # sandbox's handler can't know about terok's fleet, so terok wraps
     # it with the stop → re-encrypt → restart conversation (the CLI
     # twin of the TUI flow's ``_clear_rekey_blockers``).
+    from terok.lib.api.agents import clean_leaked_credentials
+
     from .commands.vault_change import wrap_passphrase_change
 
     modified = wrap_passphrase_change(modified)
+    # Only terok knows which providers intentionally keep real logins in mounts.
+    modified = modified.overlay(
+        {
+            ("sandbox", "vault", "clean"): clean_leaked_credentials,
+            ("vault", "clean"): clean_leaked_credentials,
+        }
+    )
 
     # The shortcut nodes share identity with their counterparts inside
     # the modified executor tree — both ``terok vault X`` and ``terok

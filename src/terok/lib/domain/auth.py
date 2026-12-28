@@ -16,7 +16,10 @@ helpers.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+
+from terok_util import open_untrusted_directory, remove_untrusted_file
 
 from terok.lib.integrations.executor import (
     AGENTS,
@@ -103,10 +106,7 @@ def resolve_credential_routing(project_name: str | None) -> tuple[Path, str]:
     ``shared-login`` project gets its private subtree + the same set, a
     ``project``-scoped one its private subtree + a set keyed by its name.
 
-    Side effect: a per-project mount tree is created (mode ``0o700``) if
-    absent — the OAuth post-capture writer needs it to exist, and other
-    users on the host must not be able to enumerate the project's
-    credential file paths.  The ``chmod`` is explicit because ``mkdir(mode=…)`` only applies on creation.
+    Queries must not create directories or change their permissions.
     """
     from ..core.config import sandbox_live_mounts_dir
     from ..core.projects import load_project
@@ -116,11 +116,54 @@ def resolve_credential_routing(project_name: str | None) -> tuple[Path, str]:
         return sandbox_live_mounts_dir(), "default"
 
     project = load_project(project_name)
-    mounts_dir = project_mounts_dir(project)
-    if project.credentials_scope != "shared":
-        mounts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        mounts_dir.chmod(0o700)
-    return mounts_dir, project.credential_set
+    return project_mounts_dir(project), project.credential_set
+
+
+def shared_auth_question(
+    project_name: str | None,
+    provider: str,
+    mounts_dir: Path,
+    credential_set: str,
+    *,
+    exposed: bool,
+    api_key: bool,
+) -> str | None:
+    """Name all shared destinations a project login can change before collecting secrets."""
+    from ..core.config import sandbox_live_mounts_dir
+
+    if project_name is None:
+        return None
+    targets = []
+    if credential_set == "default" and (api_key or not exposed):
+        targets.append("host-wide vault (default)" + (" for API keys" if exposed else ""))
+    if exposed and mounts_dir == sandbox_live_mounts_dir():
+        directory = load_auth_providers()[provider].host_dir_name
+        targets.append(f"host-wide OAuth login in {mounts_dir / directory}")
+    if not targets:
+        return None
+    return (
+        f"Authenticating {provider} for {project_name} can replace the {' and '.join(targets)}. "
+        "This affects all projects using that login. Continue?"
+    )
+
+
+def clean_leaked_credentials(*, mounts: Path | None = None) -> None:
+    """Clean accidental leaks, preserving the providers intentionally exposed by terok."""
+    from ..core.config import exposed_credential_providers, sandbox_live_mounts_dir
+    from ..integrations.executor import scan_leaked_credentials
+
+    if mounts is not None and not mounts.is_dir():
+        raise SystemExit(f"No such directory: {mounts}")
+    exposed = exposed_credential_providers()
+    leaked = scan_leaked_credentials(mounts or sandbox_live_mounts_dir())
+    if not leaked:
+        print("No leaked credential files found.")
+    for provider, path in leaked:
+        if provider in exposed:
+            print(f"Kept exposed {provider} login: {path}")
+            continue
+        remove_untrusted_file(path)
+        print(f"Removed {provider}: {path}")
 
 
 def stored_credential_entries(credential_set: str) -> frozenset[str]:
@@ -146,29 +189,85 @@ def stored_credential_entries(credential_set: str) -> frozenset[str]:
     )
 
 
-def authenticated_entries(project_name: str | None = None) -> frozenset[str] | None:
-    """Auth entries that already hold a stored credential, or ``None`` when unknowable.
+@dataclass(frozen=True)
+class LoginRow:
+    """One project (or the host) in the login matrix. No secret values leave the vault."""
 
-    Resolves the credential set with the same routing as
-    [`authenticate`][terok.lib.domain.auth.authenticate] — the host-wide bucket
-    for ``project_name=None`` and shared-scope projects, the project's private
-    set for ``credentials.scope: project`` — then maps the stored vault keys
-    back to entry names via
-    [`stored_credential_entries`][terok.lib.domain.auth.stored_credential_entries].
+    project: str | None
+    scope: str
+    folders: Path
+    vault: frozenset[str] | None
+    exposed: frozenset[str]
+    files: frozenset[str]
 
-    Returns ``None`` when the vault cannot be read — not yet provisioned,
-    sealed, or unlocking with a stale passphrase.  ``terok auth`` is often the
-    first command run on a fresh install, so an unreadable vault is a normal
-    state here, not an error; callers should present the auth state as unknown
-    rather than as "nothing authenticated".
-    """
-    from terok.lib.integrations.sandbox import NoPassphraseError, WrongPassphraseError
+    def shared(self, entry: str) -> bool:
+        """Whether changing this login also affects other projects."""
+        return self.scope == "shared" or (
+            self.scope == "shared-login" and entry not in self.exposed
+        )
 
-    _, credential_set = resolve_credential_routing(project_name)
+    def present(self, entry: str) -> bool | None:
+        """File-backed logins remain knowable even when the vault is locked."""
+        source = self.files if entry in self.exposed else self.vault
+        return None if source is None else entry in source
+
+
+def _vault_entries(credential_set: str) -> frozenset[str] | None:
+    """Report a locked vault as unknown, not as an empty set."""
+    from ..integrations.sandbox import NoPassphraseError, WrongPassphraseError
+
     try:
         return stored_credential_entries(credential_set)
     except (NoPassphraseError, WrongPassphraseError):
         return None
+
+
+def login_matrix() -> list[LoginRow]:
+    """Read each vault set and folder tree once, even when many projects share them."""
+    from ..core.config import exposed_credential_providers, sandbox_live_mounts_dir
+    from ..core.projects import discover_projects
+    from ..orchestration.environment import exposed_logins, project_mounts_dir
+
+    exposed = exposed_credential_providers()
+    shared = sandbox_live_mounts_dir()
+    vault = _vault_entries("default")
+    files = exposed_logins(shared)
+    rows = [LoginRow(None, "shared", shared, vault, exposed, files)]
+    projects, _broken = discover_projects()
+    for project in sorted(projects, key=lambda p: p.name):
+        scope = project.credentials_scope
+        folders = project_mounts_dir(project)
+        rows.append(
+            LoginRow(
+                project.name,
+                scope,
+                folders,
+                _vault_entries(project.credential_set) if scope == "project" else vault,
+                exposed,
+                files if scope == "shared" else exposed_logins(folders),
+            )
+        )
+    return rows
+
+
+def exposed_login_entries(project_name: str | None) -> frozenset[str]:
+    """Report file-backed logins even if the vault is locked."""
+    from ..orchestration.environment import exposed_logins
+
+    mounts, _ = resolve_credential_routing(project_name)
+    return exposed_logins(mounts)
+
+
+def authenticated_entries(project_name: str | None = None) -> frozenset[str] | None:
+    """Return effective logins, not stale vault entries for file-backed providers."""
+    from ..core.config import exposed_credential_providers
+    from ..orchestration.environment import exposed_logins
+
+    mounts, credential_set = resolve_credential_routing(project_name)
+    stored = _vault_entries(credential_set)
+    if stored is None:
+        return None
+    return (stored - exposed_credential_providers()) | exposed_logins(mounts)
 
 
 def authenticate(
@@ -205,16 +304,14 @@ def authenticate(
     it authenticates (``openai``); the latter is resolved to the former.
     """
     from ..core.config import (
-        is_claude_oauth_exposed,
-        is_codex_oauth_exposed,
+        exposed_credential_providers,
         is_login_enabled_for,
+        sandbox_live_mounts_dir,
     )
+    from ..util.confirm import confirm_shared_write
 
     provider = resolve_auth_provider(provider)
-
-    expose = (provider == "claude" and is_claude_oauth_exposed()) or (
-        provider == "codex" and is_codex_oauth_exposed()
-    )
+    expose = provider in exposed_credential_providers()
 
     image: str | Callable[[], str]
     if project_name is None:
@@ -225,6 +322,21 @@ def authenticate(
         )
 
     mounts_dir, credential_set = resolve_credential_routing(project_name)
+    # Executor offers its method chooser after this point. Name both possible
+    # targets if an API key and a directly exposed vendor login differ.
+    question = shared_auth_question(
+        project_name,
+        provider,
+        mounts_dir,
+        credential_set,
+        exposed=expose,
+        api_key=expose and not device_auth and "api_key" in available_auth_modes(provider),
+    )
+    if question:
+        confirm_shared_write(question)
+    if project_name and mounts_dir != sandbox_live_mounts_dir():
+        with open_untrusted_directory(mounts_dir, create=True):
+            pass
 
     # The roster declares which auth modes a provider supports; terok's
     # config can disable the login (experimental flag + per-provider

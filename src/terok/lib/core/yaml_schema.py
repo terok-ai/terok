@@ -505,10 +505,10 @@ class RawCredentialsSection(BaseModel):
         default="shared",
         description=(
             "``shared`` (default when unset) mounts the host-wide agent folders "
-            "and uses the host-wide logins.  ``shared-login``, which the "
-            "new-project wizard writes, gives the project's tasks agent folders "
-            "of their own under the project directory and keeps the host-wide "
-            "logins.  ``project`` separates the logins too: they must be "
+            "and uses the host-wide logins.  ``shared-login`` gives the project's "
+            "tasks agent folders of their own and keeps the host-wide vault "
+            "logins. Exposed logins follow the folders. ``project`` separates "
+            "the vault logins too: they must be "
             "authenticated with ``terok auth --project <name>``."
         ),
     )

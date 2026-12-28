@@ -55,18 +55,17 @@ run:
   # comma-separate to combine.
   gpus: "{{GPUS}}"
 {%- endif %}
+{%- if SHIELD_SETS != "none" %}
 
 shield:
-  # A task starts with its egress firewall up.  `true` starts it down: any
-  # public host is reachable until you raise it with `terok shield up`.
-  down_on_task_run: false
-{%- if SHIELD_SETS != "none" %}
   # Egress sets granted while the shield is up; `recommended` is every
   # built-in set.  List them, and your own, with `terok shield sets`.
   sets: [{{SHIELD_SETS}}]
 {%- else %}
-  # sets: [recommended]   # uncomment to grant the built-in egress sets while
-  #                       # the shield is up — see `terok shield sets`.
+
+# shield:
+#   sets: [recommended]   # uncomment to grant the built-in egress sets while
+#                         # the shield is up — see `terok shield sets`.
 {%- endif %}
 {%- if SECURITY_CLASS == "gatekeeping" %}
 
@@ -79,7 +78,7 @@ shield:
 {%- endif %}
 
 credentials:
-  # shared-login: agent folders (settings, history, skills) of this project's
-  # own, host-wide logins.  project: own folders and own logins.  shared:
-  # host-wide folders and logins.
+  # shared: host-wide agent folders and logins. project: both private.
+  # shared-login: private folders, host-wide vault logins.
+  # Exposed OAuth logins always follow the folders.
   scope: {{CREDENTIALS_SCOPE}}

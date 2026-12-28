@@ -33,13 +33,18 @@ if TYPE_CHECKING:
         set_instructions_inherit as set_instructions_inherit,
     )
     from terok.lib.domain.auth import (
+        LoginRow as LoginRow,
         auth_provider_aliases as auth_provider_aliases,
         authenticate as authenticate,
         authenticated_entries as authenticated_entries,
         available_auth_modes as available_auth_modes,
+        clean_leaked_credentials as clean_leaked_credentials,
+        exposed_login_entries as exposed_login_entries,
         find_host_auth_image as find_host_auth_image,
+        login_matrix as login_matrix,
         resolve_auth_provider as resolve_auth_provider,
         resolve_credential_routing as resolve_credential_routing,
+        shared_auth_question as shared_auth_question,
     )
     from terok.lib.integrations.executor import (
         AGENT_NAMES as AGENT_NAMES,
@@ -71,6 +76,7 @@ if TYPE_CHECKING:
     )
     from terok.lib.orchestration.agent_config import (
         import_opencode_config as import_opencode_config,
+        opencode_import_target as opencode_import_target,
         resolve_agent_config as resolve_agent_config,
     )
     from terok.lib.orchestration.image import (
@@ -94,6 +100,7 @@ _LAZY: dict[str, str] = {
     "ExecutorConfigView": "terok.lib.integrations.executor",
     "ImageBuilder": "terok.lib.integrations.executor",
     "KrunHost": "terok.lib.integrations.executor",
+    "LoginRow": "terok.lib.domain.auth",
     "SharedMountStorageInfo": "terok.lib.integrations.executor",
     "TaskStorageInfo": "terok.lib.integrations.executor",
     "acp_socket_is_live": "terok.lib.integrations.executor",
@@ -103,7 +110,9 @@ _LAZY: dict[str, str] = {
     "available_auth_modes": "terok.lib.domain.auth",
     "build_images": "terok.lib.orchestration.image",
     "bundled_default_instructions": "terok.lib.integrations.executor",
+    "clean_leaked_credentials": "terok.lib.domain.auth",
     "ensure_sandbox_ready": "terok.lib.integrations.executor",
+    "exposed_login_entries": "terok.lib.domain.auth",
     "find_host_auth_image": "terok.lib.domain.auth",
     "generate_dockerfiles": "terok.lib.orchestration.image",
     "get_agent": "terok.lib.integrations.executor",
@@ -111,6 +120,8 @@ _LAZY: dict[str, str] = {
     "global_instructions_path": "terok.lib.core.instructions",
     "inherits_instructions": "terok.lib.core.instructions",
     "load_auth_providers": "terok.lib.integrations.executor",
+    "login_matrix": "terok.lib.domain.auth",
+    "opencode_import_target": "terok.lib.orchestration.agent_config",
     "installed_agents": "terok.lib.core.images",
     "installed_agents_for_project": "terok.lib.core.images",
     "prepare_login_session": "terok.lib.integrations.executor",
@@ -121,6 +132,7 @@ _LAZY: dict[str, str] = {
     "resolve_credential_routing": "terok.lib.domain.auth",
     "resolve_instructions": "terok.lib.integrations.executor",
     "set_instructions_inherit": "terok.lib.core.instructions",
+    "shared_auth_question": "terok.lib.domain.auth",
     "store_api_key": "terok.lib.integrations.executor",
 }
 
