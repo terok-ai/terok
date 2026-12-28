@@ -1571,10 +1571,14 @@ class TestRunContainer:
         assert spec.sealed is False
 
     def test_nested_containers_adds_selinux_and_fuse_flags(self) -> None:
-        """run.nested_containers=true appends label=nested + /dev/fuse."""
+        """run.nested_containers=true appends label=nested + /dev/fuse on SELinux hosts."""
         project = self._make_project()
         project.nested_containers = True
         with (
+            patch(
+                "terok.lib.orchestration.task_runners.container._selinux_enabled",
+                return_value=True,
+            ),
             patch(
                 "terok.lib.orchestration.task_runners.container._agent_runner"
             ) as sandbox_factory,
@@ -1599,6 +1603,36 @@ class TestRunContainer:
         assert "/dev/fuse" in spec.extra_args
         assert "-p" in spec.extra_args
         assert "127.0.0.1:8080:8080" in spec.extra_args
+
+    def test_nested_containers_omits_selinux_flag_without_selinux(self) -> None:
+        """Non-SELinux hosts get /dev/fuse without podman's unsupported label=nested."""
+        project = self._make_project()
+        project.nested_containers = True
+        with (
+            patch(
+                "terok.lib.orchestration.task_runners.container._selinux_enabled",
+                return_value=False,
+            ),
+            patch(
+                "terok.lib.orchestration.task_runners.container._agent_runner"
+            ) as sandbox_factory,
+        ):
+            _run_container(
+                broker_context=BrokerContext("test", "task", "default"),
+                task_id="t1",
+                cname="nested-ctr",
+                image="alpine:latest",
+                env={},
+                volumes=[],
+                project=project,
+                task_dir=MOCK_TASK_DIR,
+            )
+
+        spec = captured_runspec(sandbox_factory)
+        assert "--security-opt" not in spec.extra_args
+        assert "label=nested" not in spec.extra_args
+        assert "--device" in spec.extra_args
+        assert "/dev/fuse" in spec.extra_args
 
     def test_nested_containers_default_adds_nothing(self) -> None:
         """run.nested_containers=false (default) leaves extra_args untouched."""

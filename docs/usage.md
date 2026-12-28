@@ -1871,7 +1871,7 @@ services does not turn Wayland into TCP or grant desktop access.
 
 ## Running Containers Inside Your Container
 
-Projects that run `podman` or `docker` inside their terok container (for example, projects developing container tooling, or those needing `fuse-overlayfs`) need the outer container launched with two extra flags. Declare this once in `project.yml`:
+Projects that run `podman` or `docker` inside their terok container (for example, projects developing container tooling, or those needing `fuse-overlayfs`) need the outer container launched with extra flags. Declare this once in `project.yml`:
 
 ```yaml
 run:
@@ -1880,8 +1880,8 @@ run:
 
 When set, terok appends to the outer `podman run`:
 
-- `--security-opt label=nested` — the SELinux type that confines the outer container but permits nested container operations (devpts mount, rootless overlay setup). This is *not* `label=disable` — SELinux stays enforced.
 - `--device /dev/fuse` — required by rootless podman's `fuse-overlayfs` storage driver.
+- On SELinux-enabled hosts only, `--security-opt label=nested` — the SELinux type that confines the outer container but permits nested container operations (devpts mount, rootless overlay setup). This is *not* `label=disable` — SELinux stays enforced. Hosts without SELinux omit the flag because podman rejects it there (`statfs /sys/fs/selinux: no such file or directory`).
 
 Verify inside the container:
 
@@ -1892,7 +1892,7 @@ hello
 
 ### Requirements
 
-- Podman ≥ v4.5.0 on the **host** (introduced `label=nested`, April 2023 — every current distro ships 4.5+).
+- Podman ≥ v4.5.0 on the **host** on SELinux-enabled systems (introduced `label=nested`, April 2023 — every current distro ships 4.5+).
 - A base image with podman preinstalled; the bundled `online-podman` / `gatekeeping-podman` presets point at `quay.io/podman/stable:latest` (Fedora-based, rootless-ready).
 - On SELinux-enforcing hosts: `container-selinux` package (usually already installed on Fedora/RHEL).
 
