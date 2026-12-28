@@ -21,9 +21,9 @@ from .helpers import assert_blocked, assert_reachable, inspect_container_json
 pytestmark = pytest.mark.needs_podman
 
 
-# Shield's tier-set names (the v15 tier engine replaced the flat
-# ``allow_v4``/``deny_v4`` pair): a runtime ``allow`` lands in the t40
-# project-allow tier, a runtime ``deny`` in the t20 security-deny tier.
+# On the live DNS tier the untimed seed set keeps explicit grants
+# separate from the addresses dnsmasq learns into the allow set.
+_SEED_SET = "t40_project_seed_v4"
 _ALLOW_SET = "t40_project_allow_v4"
 _DENY_SET = "t20_security_deny_v4"
 
@@ -79,11 +79,13 @@ class TestShieldEndToEnd:
         assert allowed.live, "a running container takes the grant live, not at its next start"
         assert TEST_IP_RFC5737 in allowed.ips
         rules_after_allow = real_shield.rules(shielded_container)
-        assert TEST_IP_RFC5737 in _nft_set(rules_after_allow, _ALLOW_SET)
+        policy_set = _SEED_SET if _nft_set(rules_after_allow, _SEED_SET) else _ALLOW_SET
+        assert TEST_IP_RFC5737 in _nft_set(rules_after_allow, policy_set)
 
         denied = real_shield.deny(shielded_container, TEST_IP_RFC5737)
         assert TEST_IP_RFC5737 in denied
         rules_after_deny = real_shield.rules(shielded_container)
+        assert TEST_IP_RFC5737 not in _nft_set(rules_after_deny, _SEED_SET)
         assert TEST_IP_RFC5737 not in _nft_set(rules_after_deny, _ALLOW_SET)
         assert TEST_IP_RFC5737 in _nft_set(rules_after_deny, _DENY_SET)
 
