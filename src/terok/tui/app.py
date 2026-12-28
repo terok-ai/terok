@@ -138,6 +138,7 @@ if _HAS_TEXTUAL:
     # into results; a worker that still ends in ERROR is announced, never
     # dropped silently with the rest of the background noise.
     _ANNOUNCED_GROUPS = frozenset({"shield-action", "clearance-mute"})
+    _TMUX_STAMP_GROUP = "tmux-stamp"
 
     @dataclass(frozen=True)
     class ProjectStateResult:
@@ -564,7 +565,7 @@ if _HAS_TEXTUAL:
             self.run_worker(
                 tmux_session.stamp_main_window,
                 name="stamp-tmux-window",
-                group="tmux-stamp",
+                group=_TMUX_STAMP_GROUP,
                 thread=True,
                 exit_on_error=False,
             )
@@ -2214,8 +2215,12 @@ if _HAS_TEXTUAL:
             # yet a hung tmux server should freeze at most this coroutine,
             # not the whole UI.
             if not restart:
-                import asyncio
-
+                # A quick quit can overtake startup. Finish just the best-effort
+                # stamp before removing it, even if the tmux command failed.
+                await asyncio.gather(
+                    *(w.wait() for w in self.workers if w.group == _TMUX_STAMP_GROUP),
+                    return_exceptions=True,
+                )
                 await asyncio.to_thread(tmux_session.release_main_window)
                 await asyncio.to_thread(tmux_session.flash_exit_hint)
 

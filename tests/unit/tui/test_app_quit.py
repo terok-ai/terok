@@ -105,6 +105,25 @@ class TestActionQuit:
         flash.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_quick_quit_releases_the_stamp_after_startup(
+        self, quit_stub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A late startup worker cannot put the main-window stamp back after quit."""
+        events = []
+        stamp = _worker(WorkerState.RUNNING, "tmux-stamp")
+        stamp.wait = AsyncMock(side_effect=lambda: events.append("stamp"))
+        other = _worker(WorkerState.RUNNING, "task-delete")
+        other.wait = AsyncMock()
+        quit_stub.workers = [stamp, other]
+        monkeypatch.setattr(tmux_session, "release_main_window", lambda: events.append("release"))
+        monkeypatch.setattr(tmux_session, "flash_exit_hint", MagicMock())
+
+        await TerokTUI.action_quit(quit_stub)
+
+        assert events == ["stamp", "release"]
+        other.wait.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_restart_exits_with_sentinel_keeping_the_window(
         self, quit_stub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
