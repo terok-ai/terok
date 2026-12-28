@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
@@ -13,7 +14,9 @@ import pytest
 from textual.app import App
 from textual.widgets import Input, SelectionList, Static
 
-from terok.lib.api.ssh_routing import KeyRouting
+from terok.lib.api import ssh_routing
+from terok.lib.api.ssh_routing import KeyRouting, load_key_routing, mint_key
+from terok.lib.integrations.sandbox import CredentialDB
 from terok.tui import key_routing_screen
 from terok.tui.key_routing_screen import (
     KeyInventoryScreen,
@@ -24,7 +27,7 @@ from terok.tui.key_routing_screen import (
     _key_label,
 )
 from terok.tui.screens import ChoiceScreen
-from terok.tui.ssh_key_screens import ShowSshKeyScreen, SshKeyCommentScreen
+from terok.tui.ssh_key_screens import ShowSshKeyScreen, SshKeyCommentScreen, SshScopeScreen
 from terok.tui.widgets.routing_matrix import RoutingMatrix
 
 
@@ -401,6 +404,116 @@ class TestInventoryLabel:
     def test_unlinked_key_shows_dash(self):
         """A key with no projects renders an em dash."""
         assert "projects: —" in _inventory_label(_row(), [])
+
+
+@pytest.fixture
+def vault(tmp_path, monkeypatch):
+    """A real vault holding the key of one project."""
+    path = tmp_path / "vault.db"
+    monkeypatch.setattr(
+        ssh_routing, "vault_db", lambda: closing(CredentialDB(path, passphrase="test"))
+    )
+    monkeypatch.setattr(
+        ssh_routing, "discover_projects", lambda: ([SimpleNamespace(name="webapp")], [])
+    )
+    mint_key("webapp", comment="deploy")
+
+
+class TestAddScope:
+    """``a`` opens the column of a scope that no project owns."""
+
+    SCOPE = "@computeMCP.hydra"
+
+    @staticmethod
+    async def _name_scope(app, pilot, scope: str) -> None:
+        """Answer the name prompt, which leads to the choice of a key."""
+        await pilot.press("a")
+        assert isinstance(app.screen, SshScopeScreen)
+        app.screen.query_one(Input).value = scope
+        await pilot.press("enter")
+        await pilot.pause()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["matrix", "list"])
+    async def test_scope_opens_with_a_minted_key(self, vault, mode):
+        """The first choice mints a key; the new link is selected, so ``p`` shows its key."""
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            if mode == "list":
+                await pilot.press("m")
+            await self._name_scope(app, pilot, f" {self.SCOPE} ")
+            assert isinstance(app.screen, ChoiceScreen)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen.query_one(Input).value == f"{self.SCOPE}-1"
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+            assert (app.screen._current_scope(), app.screen._current_key_id()) == (self.SCOPE, 2)
+            if mode == "list":
+                assert app.screen.query_one(SelectionList).selected == [self.SCOPE]
+        assert load_key_routing().projects == (self.SCOPE, "webapp")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["matrix", "list"])
+    async def test_scope_opens_with_a_stored_key(self, vault, mode):
+        """A stored key serves the new scope and keeps its other links."""
+        mint_key("webapp", comment="second")
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            if mode == "list":
+                await pilot.press("m")
+            await self._name_scope(app, pilot, self.SCOPE)
+            await pilot.press("down", "down", "enter")
+            await pilot.pause()
+            await pilot.pause()
+            assert (app.screen._current_scope(), app.screen._current_key_id()) == (self.SCOPE, 2)
+        assert load_key_routing().links == {("webapp", 1), ("webapp", 2), (self.SCOPE, 2)}
+
+    @pytest.mark.asyncio
+    async def test_refused_link_leaves_the_cursor(self, vault, monkeypatch):
+        """The cursor does not move to a link that the vault did not store."""
+        mint_key(self.SCOPE, comment="other")
+        monkeypatch.setattr(
+            key_routing_screen, "link_key", mock.Mock(side_effect=RuntimeError("locked"))
+        )
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            await self._name_scope(app, pilot, "webapp")
+            await pilot.press("down", "down", "enter")
+            await pilot.pause()
+            matrix = app.screen.query_one(RoutingMatrix)
+            assert (matrix.cursor_scope, matrix.cursor_key.label) == (self.SCOPE, "deploy")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("scope", ["", "  ", SCOPE])
+    async def test_cancel_adds_nothing(self, vault, scope):
+        """A blank name ends the dialog, and Escape ends the choice of a key."""
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            await self._name_scope(app, pilot, scope)
+            assert isinstance(app.screen, ChoiceScreen) is (scope == self.SCOPE)
+            if scope == self.SCOPE:
+                await pilot.press("escape")
+            assert isinstance(app.screen, KeyRoutingScreen)
+        assert load_key_routing().projects == ("webapp",)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("scope", ["%host", "no spaces", "[/markup]"])
+    @pytest.mark.parametrize("choice", [("enter", "enter"), ("down", "enter")])
+    async def test_vault_refuses_an_unusable_name(self, vault, monkeypatch, scope, choice):
+        """The refusal of the vault is shown as it is, and no column appears."""
+        app = _RoutingHost()
+        async with app.run_test() as pilot:
+            notify = mock.Mock(wraps=app.notify)
+            monkeypatch.setattr(app, "notify", notify)
+            await self._name_scope(app, pilot, scope)
+            for key in choice:
+                await pilot.press(key)
+                await pilot.pause()
+            assert repr(scope) in notify.call_args.args[0]
+            assert app.screen.query_one(RoutingMatrix).cursor_scope == "webapp"
+        assert load_key_routing().projects == ("webapp",)
 
 
 class TestApplyGuard:

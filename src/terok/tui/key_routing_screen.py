@@ -8,7 +8,8 @@ and projects:
 
 * [`KeyRoutingScreen`][terok.tui.key_routing_screen.KeyRoutingScreen] —
   the routing matrix (keys × projects), where the operator wires and
-  unwires links directly.  A list-mode fallback (a key list beside a
+  unwires links directly, and adds scopes of host applications.  A
+  list-mode fallback (a key list beside a
   project checklist) covers terminals too narrow for the grid.
 * [`KeyInventoryScreen`][terok.tui.key_routing_screen.KeyInventoryScreen]
   — the key catalog: mint a new key for a project, inspect a key's
@@ -28,6 +29,7 @@ from typing import TYPE_CHECKING
 from textual import screen
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
+from textual.markup import escape
 from textual.widgets import Footer, ListItem, ListView, SelectionList, Static
 from textual.widgets.selection_list import Selection
 
@@ -46,13 +48,16 @@ from terok.lib.api.ssh_routing import (
 )
 
 from .screens import ChoiceScreen, ConfirmDestructiveScreen, _modal_binding
-from .ssh_key_screens import ShowSshKeyScreen, SshKeyCommentScreen
+from .ssh_key_screens import ShowSshKeyScreen, SshKeyCommentScreen, SshScopeScreen
 from .widgets.routing_matrix import MatrixKey, RoutingMatrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from terok.lib.integrations.sandbox import SSHKeyRow
+
+_MINT_CHOICE = "mint"
+"""Choice id for a new key, beside the numeric ids of the stored keys."""
 
 
 class _BaseRoutingScreen(screen.Screen[None]):
@@ -121,7 +126,9 @@ class _BaseRoutingScreen(screen.Screen[None]):
         """Mint with a custom comment, or allocate an accepted suggestion transactionally."""
         if comment is not None:
             comment = None if comment == suggestion else comment
-            self._apply(lambda: mint_key(scope, comment=comment), "Mint failed")
+            minted = self._apply(lambda: mint_key(scope, comment=comment), "Mint failed")
+            if minted is not None:
+                self._show_link(scope, minted["key_id"])
 
     def _show_public_key(self, key_id: int) -> None:
         """Show a selected public key without exposing private key material."""
@@ -135,6 +142,10 @@ class _BaseRoutingScreen(screen.Screen[None]):
     def _link(self, scope: str, key_id: int) -> None:
         """Grant project *scope* access to *key_id*."""
         self._apply(lambda: link_key(scope, key_id), "Link failed")
+        self._show_link(scope, key_id)
+
+    def _show_link(self, scope: str, key_id: int) -> None:
+        """Bring a new link into view, where the subclass has a cursor for links."""
 
     def _unlink(self, scope: str, key_id: int) -> None:
         """Unlink a cell, confirming first when it is the key's last link."""
@@ -187,19 +198,21 @@ class _BaseRoutingScreen(screen.Screen[None]):
         if comment is not None:
             self._apply(lambda: rename_key(fingerprint, comment), "Rename failed")
 
-    def _apply(self, mutate: Callable[[], object], failure: str) -> None:
+    def _apply[T](self, mutate: Callable[[], T], failure: str) -> T | None:
         """Run a vault mutation, repainting on success and toasting on failure.
 
         Every routing mutation funnels through here so a backend error
         (a locked vault, a rejected comment) surfaces as a notification
-        instead of escaping the event handler.
+        instead of escaping the event handler.  Returns what *mutate*
+        returned, or ``None`` on failure.
         """
         try:
-            mutate()
+            result = mutate()
         except Exception as exc:  # noqa: BLE001 - any vault failure is operator-facing
-            self.app.notify(f"{failure}: {exc}", severity="error")
-            return
+            self.app.notify(f"{failure}: {exc}", severity="error", markup=False)
+            return None
         self.reload()
+        return result
 
     def _key_by_id(self, key_id: int) -> SSHKeyRow | None:
         """Look up the loaded key row for *key_id*, or ``None``."""
@@ -216,6 +229,7 @@ class KeyRoutingScreen(_BaseRoutingScreen):
         _modal_binding("q", "dismiss_screen", "Back"),
         _modal_binding("m", "toggle_mode", "Matrix / list"),
         _modal_binding("n", "pick_project_to_mint", "Mint key"),
+        _modal_binding("a", "add_scope", "Add scope"),
         _modal_binding("p", "show_cursor_public_key", "Public key"),
         _modal_binding("f", "set_cursor_default", "Make default"),
         _modal_binding("c", "rename_cursor_key", "Rename key"),
@@ -268,7 +282,15 @@ class KeyRoutingScreen(_BaseRoutingScreen):
             routing.defaults,
         )
         if self._list_mode:
-            self._sync_list_mode(routing)
+            self.call_next(self._sync_list_mode, routing)
+
+    def _show_link(self, scope: str, key_id: int) -> None:
+        """Point both modes at the link, unless the vault refused it."""
+        if self._routing is None or (scope, key_id) not in self._routing.links:
+            return
+        self.query_one(RoutingMatrix).select(scope, key_id)
+        if self._list_mode:
+            self.call_next(self._sync_list_mode, self._routing, (scope, key_id))
 
     # ── Matrix intents ─────────────────────────────────────────────────
 
@@ -329,6 +351,35 @@ class KeyRoutingScreen(_BaseRoutingScreen):
         """Ask for a project when the focused list cannot infer one."""
         self._pick_project_to_mint()
 
+    def action_add_scope(self) -> None:
+        """Add a column for a scope that is not a project, such as ``@computeMCP``."""
+        self.app.push_screen(SshScopeScreen(), self._pick_key_for_scope)
+
+    def _pick_key_for_scope(self, scope: str | None) -> None:
+        """Ask for the key that opens *scope*: the vault has no scope without a key."""
+        if scope is None or self._routing is None:
+            return
+        self.app.push_screen(
+            ChoiceScreen(
+                f"Key for {escape(scope)}",
+                [
+                    (_MINT_CHOICE, "Mint a new key"),
+                    *(
+                        (str(key.id), f"Link {escape(_key_label(key))}")
+                        for key in self._routing.keys
+                    ),
+                ],
+            ),
+            lambda choice: self._open_scope(scope, choice),
+        )
+
+    def _open_scope(self, scope: str, choice: str | None) -> None:
+        """Give *scope* the picked key, or do nothing on cancel."""
+        if choice == _MINT_CHOICE:
+            self._mint(scope)
+        elif choice is not None:
+            self._link(scope, int(choice))
+
     def action_rename_cursor_key(self) -> None:
         """Rename the key the cursor points at (matrix or list)."""
         if (key_id := self._current_key_id()) is not None:
@@ -381,17 +432,26 @@ class KeyRoutingScreen(_BaseRoutingScreen):
 
     # ── List-mode rendering ────────────────────────────────────────────
 
-    def _sync_list_mode(self, routing: KeyRouting) -> None:
-        """Rebuild the key list (keeping the highlight) and the checklist."""
+    async def _sync_list_mode(
+        self, routing: KeyRouting, link: tuple[str, int] | None = None
+    ) -> None:
+        """Rebuild the key list and the checklist, and highlight *link* in them.
+
+        Without a *link*, both panes keep their highlight.  The previous rows
+        must be gone before the new highlight, which counts rows.
+        """
         key_list = self.query_one("#kr-keys", ListView)
         previous = self._highlighted_key_id()
-        key_list.clear()
-        for key in routing.keys:
-            key_list.append(_KeyItem(key.id, _key_label(key)))
+        await key_list.clear()
+        await key_list.extend(_KeyItem(key.id, _key_label(key)) for key in routing.keys)
+        scope, selected = link or (None, previous)
         if routing.keys:
-            index = next((i for i, k in enumerate(routing.keys) if k.id == previous), 0)
+            index = next((i for i, k in enumerate(routing.keys) if k.id == selected), 0)
             key_list.index = index
             self._fill_checklist(routing, routing.keys[index].id)
+        if scope is not None:
+            checklist = self.query_one("#kr-projects", SelectionList)
+            checklist.highlighted = routing.projects.index(scope)
 
     def _fill_checklist(self, routing: KeyRouting, key_id: int) -> None:
         """Show every project as a checkbox, ticked where the key is linked."""
@@ -546,6 +606,7 @@ def _hint(*, list_mode: bool) -> str:
     shortcuts = [
         ("space", "link/unlink"),
         ("n", "mint"),
+        ("a", "add scope"),
         ("p", "public key"),
         ("f", "make default"),
         ("c", "rename"),

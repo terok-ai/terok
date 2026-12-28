@@ -9,9 +9,11 @@ from unittest import mock
 
 import pytest
 from rich.cells import cell_len
+from rich.style import Style
 from textual.app import App
 
 from terok.tui.widgets.routing_matrix import (
+    _CROSSHAIR_STYLE,
     MatrixKey,
     RoutingMatrix,
     _clamp,
@@ -139,6 +141,30 @@ class TestRender:
             assert "1=foo" in matrix._legend.render_line(0).text
             assert matrix._legend.region.bottom == matrix._grid.region.y
             assert matrix._grid.render_line(0).text.strip() == "1"
+
+    @pytest.mark.asyncio
+    async def test_legend_highlights_the_cursor_column(self):
+        """The name of the cursor column wears the background of its number."""
+        app = App()
+        matrix = RoutingMatrix()
+        matrix.set_routing([MatrixKey(1, "key")], ["foo", "bar"], set())
+
+        def highlighted(widget) -> str:
+            """The text of the first line that has the background of the crosshair."""
+            background = Style.parse(_CROSSHAIR_STYLE).bgcolor.get_truecolor()
+            return "".join(
+                segment.text
+                for segment in widget.render_line(0)
+                if segment.style.bgcolor.get_truecolor() == background
+            ).strip()
+
+        async with app.run_test() as pilot:
+            await app.mount(matrix)
+            for name in ("1=foo", "2=bar"):
+                await pilot.pause()
+                assert highlighted(matrix._legend) == name
+                assert highlighted(matrix._grid) == name[0]
+                matrix.action_move(0, 1)
 
     def test_status_line_echoes_cursor(self, matrix):
         """The status line names the cursor cell and its link state."""

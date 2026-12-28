@@ -146,7 +146,6 @@ class RoutingMatrix(ScrollableContainer):
 
     def _rebuild(self) -> None:
         """Let the legend wrap, but keep all scope cells on the same line."""
-        self._legend.update(self._render_legend())
         self._grid.display = bool(self._scopes)
         self._grid.styles.min_width = _MIN_LABEL_WIDTH + self._scope_width
         self._update_cursor(layout=True)
@@ -162,6 +161,12 @@ class RoutingMatrix(ScrollableContainer):
         return self._scopes[self._col] if self._scopes else None
 
     # ── Navigation & intents ───────────────────────────────────────────
+
+    def select(self, scope: str, key_id: int) -> None:
+        """Move the cursor to the connection of *scope* and *key_id*."""
+        self._row = [key.key_id for key in self._keys].index(key_id)
+        self._col = self._scopes.index(scope)
+        self._update_cursor()
 
     def action_move(self, drow: int, dcol: int) -> None:
         """Step the cursor, clamped to the grid edges."""
@@ -203,6 +208,7 @@ class RoutingMatrix(ScrollableContainer):
 
     def _update_cursor(self, *, layout: bool = False) -> None:
         """Repaint the crosshair and pinned selection, then reveal the selected cell."""
+        self._legend.update(self._render_legend(), layout=layout)
         self._grid.update(self._render_grid(), layout=layout)
         self._status.update(self._render_status(self.scrollable_size.width), layout=False)
         self.call_after_refresh(self._reveal_cursor)
@@ -265,13 +271,14 @@ class RoutingMatrix(ScrollableContainer):
         return ""
 
     def _render_legend(self) -> Text:
-        """Name each numbered column, ahead of the grid."""
+        """Name each numbered column, with the cursor column highlighted as in the header."""
         if not self._scopes:
             return Text("No projects to route keys to.", style=_DIM_STYLE)
-        legend = Text("", style=_DIM_STYLE)
+        legend = Text()
         for index, scope in enumerate(self._scopes):
-            legend.append(f"{index + 1}={scope}  ")
-        legend.append(f"  {_DEFAULT_GLYPH} default · {_LINKED_GLYPH} linked")
+            style = _CROSSHAIR_STYLE if index == self._col else _DIM_STYLE
+            legend.append(f"{index + 1}={scope}", style=style).append("  ")
+        legend.append(f"  {_DEFAULT_GLYPH} default · {_LINKED_GLYPH} linked", style=_DIM_STYLE)
         return legend
 
     def _render_status(self, width: int) -> Text:
