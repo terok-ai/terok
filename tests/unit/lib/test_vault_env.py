@@ -743,6 +743,7 @@ def test_an_exposed_login_works_from_a_projects_own_folder(
     its own in every respect (``project``) it stops there, as it does for the vault.
     """
     from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.integrations import executor
     from terok.lib.orchestration.environment import build_task_env_and_volumes
 
     project = _wizard_project(credentials_scope=scope)
@@ -757,7 +758,14 @@ def test_an_exposed_login_works_from_a_projects_own_folder(
         assert "credentials.scope: shared" in err
 
     login = _write_login(project.root / "mounts")
-    _env, volumes, egress, _context = build_task_env_and_volumes(project, "def34")
+    roster = executor.AgentRoster.shared().for_image({})
+    with patch.object(
+        executor, "scan_leaked_credentials", wraps=executor.scan_leaked_credentials
+    ) as scan:
+        _env, volumes, egress, _context = build_task_env_and_volumes(
+            project, "def34", roster=roster
+        )
+    assert scan.called and all(call.kwargs.get("roster") is roster for call in scan.call_args_list)
     assert "no login" not in capsys.readouterr().err
     mounted = {str(v.container_path): v for v in volumes}
     assert mounted["/home/dev/.claude"].host_path == login.parent

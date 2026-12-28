@@ -69,17 +69,17 @@ def project_mounts_dir(project: ProjectConfig) -> Path:
     return project.project_mounts_dir
 
 
-def _exposed_logins(project: ProjectConfig) -> frozenset[str]:
+def _exposed_logins(project: ProjectConfig, roster: AgentRoster) -> frozenset[str]:
     """The agents whose login is exposed and is there, in the folders that *project* mounts."""
     from terok.lib.integrations.executor import scan_leaked_credentials
 
     if not (exposed := exposed_credential_providers()):
         return frozenset()
-    held = scan_leaked_credentials(project_mounts_dir(project))
+    held = scan_leaked_credentials(project_mounts_dir(project), roster=roster)
     return exposed & {agent for agent, _ in held}
 
 
-def _check_project_credentials_present(project: ProjectConfig) -> None:
+def _check_project_credentials_present(project: ProjectConfig, roster: AgentRoster) -> None:
     """Fail fast when a project-scope project has an empty vault row.
 
     The shared-scope flow tolerates a missing credential at launch: the
@@ -103,7 +103,7 @@ def _check_project_credentials_present(project: ProjectConfig) -> None:
 
     from terok.lib.integrations.executor import list_authenticated_agents
 
-    if list_authenticated_agents(scope=project.credential_set) or _exposed_logins(project):
+    if list_authenticated_agents(scope=project.credential_set) or _exposed_logins(project, roster):
         return
 
     agent = project.default_agent or "claude"
@@ -484,7 +484,7 @@ def _warn_unready_default_agent(
     if (
         not selected_provider
         and project.credentials_scope != "shared"
-        and agent in exposed_credential_providers() - _exposed_logins(project)
+        and agent in exposed_credential_providers() - _exposed_logins(project, roster)
     ):
         lines = [
             f"Warning: {agent} has no login in this project's own agent folders.  "
@@ -789,7 +789,7 @@ class TaskEnvironment:
         roster = self.roster or AgentRoster.load()
         vault_bypass = get_vault_bypass()
         if not vault_bypass:
-            _check_project_credentials_present(project)
+            _check_project_credentials_present(project, roster)
             # A declined launch must not consume the one-time checkout grant.
             _confirm_leaked_credentials(mounts_dir, roster)
         vault_transport = vault_transport_for(project.services_mode)
