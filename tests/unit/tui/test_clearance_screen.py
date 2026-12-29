@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest import mock
+
+import pytest
 
 from terok.cli.commands.clearance import dispatch, register
 from tests.testfs import MOCK_BASE
@@ -64,10 +68,12 @@ class TestNotifyBridge:
             actions=[("allow", "Allow")],
             replaces_id=0,
             timeout_ms=0,
+            state="pending",
         )
         screen._on_notify(n)
         msg = screen.post_message.call_args[0][0]
         assert msg.actions == [("allow", "Allow")]
+        assert msg.state == "pending"
 
     def test_on_notify_replaces_id(self) -> None:
         """_on_notify forwards replaces_id for verdict updates."""
@@ -249,8 +255,9 @@ class TestOnNotificationPosted:
             replaces_id=0,
             container_id="fa0905d97a1c",
             container_name="my-task",
+            state="pending",
         )
-        screen.on_notification_posted(msg)
+        asyncio.run(screen.on_notification_posted(msg))
         assert 42 in screen._pending
         pending_list.append.assert_called_once()
         log.write.assert_called_once()
@@ -266,6 +273,7 @@ class TestOnNotificationPosted:
             replaces_id=0,
             container_id="fa0905d97a1c",
             container_name="my-task",
+            state="pending",
         )
 
     def test_the_verdict_keys_reach_the_footer(self) -> None:
@@ -284,7 +292,7 @@ class TestOnNotificationPosted:
         assert shown == {"q": "Back", "a": "Allow", "x": "Deny", "m": "Mute task"}
 
     def test_first_pending_request_is_highlighted(self) -> None:
-        """Every verdict action reads ``highlighted_child``, so something must be highlighted.
+        """A verdict goes to the highlighted request, so something must be highlighted.
 
         ``ListView.append`` leaves ``index`` at ``None``.  Without this the
         operator sees a request, presses Allow, and is told that nothing is
@@ -294,7 +302,7 @@ class TestOnNotificationPosted:
         screen, _log, pending_list = self._screen_with_mocked_queries(mod)
         pending_list.index = None
 
-        screen.on_notification_posted(self._blocked(mod))
+        asyncio.run(screen.on_notification_posted(self._blocked(mod)))
 
         assert pending_list.index == 0
 
@@ -304,7 +312,7 @@ class TestOnNotificationPosted:
         screen, _log, pending_list = self._screen_with_mocked_queries(mod)
         pending_list.index = 3
 
-        screen.on_notification_posted(self._blocked(mod, nid=43))
+        asyncio.run(screen.on_notification_posted(self._blocked(mod, nid=43)))
 
         assert pending_list.index == 3
 
@@ -312,8 +320,10 @@ class TestOnNotificationPosted:
         """A notification with ``replaces_id`` matching a pending entry resolves it."""
         mod = _import_clearance()
         screen, log, pending_list = self._screen_with_mocked_queries(mod)
-        screen._pending[42] = mod._PendingRequest(nid=42, summary="s", body="b")
-        screen._remove_pending_item = mock.Mock()
+        row = mock.Mock()
+        screen._pending[42] = mod._PendingRequest(42, row, mock.Mock(), "pending", frozenset())
+        pending_list.children = [row]
+        pending_list.pop = mock.AsyncMock()
         msg = mod.NotificationPosted(
             nid=42,
             summary="Allowed: seznam.cz",
@@ -322,11 +332,27 @@ class TestOnNotificationPosted:
             replaces_id=42,
             container_id="fa0905d97a1c",
             container_name="my-task",
+            state="allowed",
         )
-        screen.on_notification_posted(msg)
+        asyncio.run(screen.on_notification_posted(msg))
         assert 42 not in screen._pending
-        screen._remove_pending_item.assert_called_once_with(42)
+        pending_list.pop.assert_awaited_once_with(0)
         log.write.assert_called_once()
+
+    def test_terminal_style_comes_from_state_not_summary(self) -> None:
+        """A label containing Allowed cannot turn a denied verdict green."""
+        mod = _import_clearance()
+        screen, log, _ = self._screen_with_mocked_queries(mod)
+        message = mod.NotificationPosted(
+            nid=42,
+            summary="Allowed appears in this name",
+            body="",
+            actions=[],
+            replaces_id=42,
+            state="denied",
+        )
+        asyncio.run(screen.on_notification_posted(message))
+        assert log.write.call_args.args[0].style == mod._STYLE_DENIED
 
     def test_informational_message_only_logs(self) -> None:
         """No actions + no replaces_id → informational line in the log only."""
@@ -335,9 +361,89 @@ class TestOnNotificationPosted:
         msg = mod.NotificationPosted(
             nid=1, summary="Info", body="Details", actions=[], replaces_id=0
         )
-        screen.on_notification_posted(msg)
+        asyncio.run(screen.on_notification_posted(msg))
         pending_list.append.assert_not_called()
         log.write.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_a_row_follows_its_request() -> None:
+    """One request has one row, whatever becomes of it, and the title counts the open ones."""
+    from terok.tui.clearance_screen import NotificationClosed
+
+    async with _mounted_screen() as (screen, pending, pilot):
+
+        async def tell(message: Any) -> None:
+            screen.post_message(message)
+            await pilot.pause()
+
+        await tell(_request(1, "pending", "Blocked"))
+        (row,) = pending.children
+        for state, summary, title in (
+            ("pending", "Blocked again", "Pending (1)"),
+            ("applying", "Allowing", "Pending (1)"),
+            ("unknown", "Allow not confirmed", "Pending (0), not confirmed (1)"),
+        ):
+            await tell(_request(1, state, summary))
+            assert [*pending.children] == [row]
+            assert str(row.query_one("Static").render()).startswith(summary)
+            assert pending.border_title == title
+        await tell(NotificationClosed(1))
+        assert not pending.children
+        assert pending.border_title == "Pending (0)"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("moves", "gone", "expected"),
+    [
+        pytest.param(2, [1], 3, id="one above"),
+        pytest.param(2, [1, 2], 3, id="two above"),
+        pytest.param(1, [4], 2, id="one below"),
+        pytest.param(1, [2], 3, id="the highlighted one"),
+        pytest.param(3, [4], 3, id="the highlighted last one"),
+    ],
+)
+async def test_the_verdict_goes_to_the_highlighted_row(
+    moves: int, gone: list[int], expected: int
+) -> None:
+    """Rows go away on their own, and the row that is highlighted then takes the verdict."""
+    from terok.tui.clearance_screen import NotificationClosed
+
+    async with _mounted_screen() as (screen, pending, pilot):
+        for nid in (1, 2, 3, 4):
+            screen.post_message(_request(nid, "pending", f"Blocked {nid}"))
+        await pilot.pause()
+        await pilot.press(*["down"] * moves)
+        for nid in gone:
+            screen.post_message(NotificationClosed(nid))
+        await pilot.pause()
+
+        with mock.patch.object(screen._notifier, "invoke_action") as invoke:
+            await pilot.press("a")
+        invoke.assert_called_once_with(expected, "allow")
+        (lit,) = [row for row in pending.children if row.highlighted]
+        assert str(lit.query_one("Static").render()).startswith(f"Blocked {expected}")
+
+
+def _request(nid: int, state: str, summary: str) -> Any:
+    """What the notifier hands on about one request."""
+    from terok.tui.clearance_screen import NotificationPosted
+
+    actions = [("allow", "Allow"), ("deny", "Deny")] if state == "pending" else []
+    return NotificationPosted(nid, summary, "", actions, replaces_id=0, state=state)
+
+
+@asynccontextmanager
+async def _mounted_screen() -> AsyncIterator[tuple[Any, Any, Any]]:
+    """The real screen on real widgets, without a hub: the screen, its list, and the pilot."""
+    from terok.tui.clearance_screen import ClearanceApp
+
+    subscriber = mock.Mock(start=mock.AsyncMock(), stop=mock.AsyncMock())
+    with mock.patch("terok.lib.api.clearance.MultiSocketSubscriber", return_value=subscriber):
+        async with ClearanceApp().run_test() as pilot:
+            screen = pilot.app.screen
+            yield screen, screen.query_one("#pending-list"), pilot
 
 
 class TestClearanceAppFooter:

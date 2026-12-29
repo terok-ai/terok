@@ -58,6 +58,15 @@ _STYLE_DENIED = Style(color="red")
 _STYLE_INFO = Style(color="blue")
 _STYLE_ERROR = Style(color="red", bold=True)
 
+_STATE_STYLES = {
+    "pending": _STYLE_BLOCKED,
+    "applying": _STYLE_BLOCKED,
+    "unknown": _STYLE_ERROR,
+    "allowed": _STYLE_ALLOWED,
+    "denied": _STYLE_DENIED,
+}
+"""How a request looks in each state; a notification without one is plain information."""
+
 _ID_PENDING = "#pending-list"
 _ID_EVENT_LOG = "#event-log"
 
@@ -68,11 +77,14 @@ _ID_EVENT_LOG = "#event-log"
 
 @dataclass
 class _PendingRequest:
-    """A blocked connection awaiting operator verdict."""
+    """One request on the list: its row, and the verdicts it takes now."""
 
     nid: int
-    summary: str
-    body: str
+    row: ListItem
+    label: Static
+    state: str
+    actions: frozenset[str]
+    """Empty while a verdict is on its way or not confirmed, and while the hub is gone."""
     container_id: str = ""
     """The 12-char short container id the event carried — the key the hub mutes by,
     and the name of the directory its socket sits in."""
@@ -99,6 +111,7 @@ class NotificationPosted(Message):
         project: str = "",
         task_id: str = "",
         task_name: str = "",
+        state: str = "",
     ) -> None:
         """Store notification fields for the screen handler."""
         super().__init__()
@@ -112,6 +125,16 @@ class NotificationPosted(Message):
         self.project = project
         self.task_id = task_id
         self.task_name = task_name
+        self.state = state
+
+
+class NotificationClosed(Message):
+    """Posted when ``CallbackNotifier`` fires its ``on_close`` hook: the request is over."""
+
+    def __init__(self, nid: int) -> None:
+        """Store the ID of the notification that closed."""
+        super().__init__()
+        self.nid = nid
 
 
 class LifecyclePosted(Message):
@@ -212,8 +235,13 @@ class ClearanceScreen(screen.Screen[None]):
                 project=notification.project,
                 task_id=notification.task_id,
                 task_name=notification.task_name,
+                state=notification.state,
             )
         )
+
+    def _on_close(self, nid: int) -> None:
+        """Bridge the end of a notification into a Textual message."""
+        self.post_message(NotificationClosed(nid))
 
     def _on_container_started(self, container: str) -> None:
         """Bridge ``ContainerStarted`` into a Textual message for the event log."""
@@ -246,6 +274,7 @@ class ClearanceScreen(screen.Screen[None]):
 
             self._notifier = CallbackNotifier(
                 on_notify=self._on_notify,
+                on_close=self._on_close,
                 on_container_started=self._on_container_started,
                 on_container_exited=self._on_container_exited,
             )
@@ -301,7 +330,7 @@ class ClearanceScreen(screen.Screen[None]):
 
     # -- message handler --
 
-    def on_notification_posted(self, message: NotificationPosted) -> None:
+    async def on_notification_posted(self, message: NotificationPosted) -> None:
         """Handle notifications from the CallbackNotifier."""
         try:
             log = self.query_one(_ID_EVENT_LOG, RichLog)
@@ -309,43 +338,67 @@ class ClearanceScreen(screen.Screen[None]):
         except NoMatches:
             return
 
-        rendered = _render_notification(message)
-        if message.replaces_id and message.replaces_id in self._pending:
-            # Verdict applied — remove from pending, log result
-            del self._pending[message.replaces_id]
-            self._remove_pending_item(message.replaces_id)
-            style = _STYLE_ALLOWED if "Allowed" in message.summary else _STYLE_DENIED
-            log.write(Text(rendered, style=style))
-        elif message.actions:
-            # New blocked connection — add to pending
-            req = _PendingRequest(
-                nid=message.nid,
-                summary=message.summary,
-                body=message.body,
-                container_id=message.container_id,
-                container_name=message.container_name,
-                project=message.project,
-                task_id=message.task_id,
-            )
-            self._pending[message.nid] = req
-            label = Static(rendered, markup=False)
-            item = ListItem(label)
-            item.clearance_nid = message.nid  # type: ignore[attr-defined]
-            pending_list.append(item)
+        text = Text(
+            _render_notification(message), style=_STATE_STYLES.get(message.state, _STYLE_INFO)
+        )
+        if message.state in {"pending", "applying", "unknown"}:
+            actions = frozenset(key for key, _ in message.actions)
+            if request := self._pending.get(message.nid):
+                request.state = message.state
+                request.actions = actions
+                request.label.update(text)
+            else:
+                label = Static(text)
+                row = ListItem(label)
+                self._pending[message.nid] = _PendingRequest(
+                    nid=message.nid,
+                    row=row,
+                    label=label,
+                    state=message.state,
+                    actions=actions,
+                    container_id=message.container_id,
+                    container_name=message.container_name,
+                    project=message.project,
+                    task_id=message.task_id,
+                )
+                pending_list.append(row)
             # Highlight the first arrival.  ``append`` leaves ``index`` at
-            # ``None``, and every verdict action reads
-            # ``highlighted_child`` — so without this the operator sees a
-            # request, presses Allow, and is told nothing is selected.
+            # ``None``, and every verdict goes to the highlighted row — so
+            # without this the operator sees a request, presses Allow, and
+            # is told nothing is selected.
             if getattr(pending_list, "index", None) is None:
                 pending_list.index = 0
-            # The style alone communicates "this is a block" — drop the redundant
-            # "BLOCKED  " prefix that used to double up with the "Blocked:" title.
-            log.write(Text(rendered, style=_STYLE_BLOCKED))
-        else:
-            # Informational (e.g. verdict details)
-            log.write(Text(rendered, style=_STYLE_INFO))
+            self._count_requests(pending_list)
+        elif message.state:
+            await self._remove_request(message.nid)
+        # The style alone communicates "this is a block" — drop the redundant
+        # "BLOCKED  " prefix that used to double up with the "Blocked:" title.
+        log.write(text)
 
-        pending_list.border_title = f"Pending ({len(self._pending)})"
+    async def on_notification_closed(self, message: NotificationClosed) -> None:
+        """Take a request that is over off the list."""
+        await self._remove_request(message.nid)
+
+    async def _remove_request(self, nid: int) -> None:
+        """Take one request off the list, if it is still there, and keep the highlight in place.
+
+        ``pop`` moves the list's index along with the highlighted row, but only
+        for one removal at a time: hence the wait.
+        """
+        request = self._pending.pop(nid, None)
+        try:
+            pending_list = self.query_one(_ID_PENDING, ListView)
+        except NoMatches:
+            return
+        if request and request.row in pending_list.children:
+            await pending_list.pop(pending_list.children.index(request.row))
+            self._count_requests(pending_list)
+
+    def _count_requests(self, pending_list: ListView) -> None:
+        """Say in the title how many requests wait, and how many verdicts nobody confirmed."""
+        unknown = sum(request.state == "unknown" for request in self._pending.values())
+        title = f"Pending ({len(self._pending) - unknown})"
+        pending_list.border_title = f"{title}, not confirmed ({unknown})" if unknown else title
 
     def on_lifecycle_posted(self, message: LifecyclePosted) -> None:
         """Render container-lifecycle events in the scrolling log."""
@@ -358,18 +411,6 @@ class ClearanceScreen(screen.Screen[None]):
         else:
             tail = f" ({message.reason})" if message.reason else ""
             log.write(Text(f"Container gone: {message.container}{tail}", style=_STYLE_INFO))
-
-    def _remove_pending_item(self, nid: int) -> None:
-        """Remove the ``ListItem`` tagged with the given notification ID."""
-        try:
-            pending_list = self.query_one(_ID_PENDING, ListView)
-        except NoMatches:
-            return
-        for idx in range(len(pending_list)):
-            item = pending_list.children[idx]
-            if getattr(item, "clearance_nid", None) == nid:
-                item.remove()
-                break
 
     # -- actions --
 
@@ -436,37 +477,23 @@ class ClearanceScreen(screen.Screen[None]):
         self.app.notify(notice.message, severity=notice.severity)
 
     def _highlighted_request(self) -> _PendingRequest | None:
-        """Return the highlighted pending request, or ``None`` with a notice."""
-        try:
-            pending_list = self.query_one(_ID_PENDING, ListView)
-        except NoMatches:
-            return None
-        item = pending_list.highlighted_child
-        if item is None:
+        """Return the request the operator sees highlighted, or ``None`` with a notice."""
+        request = next((r for r in self._pending.values() if r.row.highlighted), None)
+        if request is None:
             self.app.notify("No pending request selected.")
-            return None
-        nid = getattr(item, "clearance_nid", None)
-        return self._pending.get(nid) if nid is not None else None
+        return request
 
     def _send_verdict(self, action: str) -> None:
-        """Invoke the notifier callback for the currently highlighted item."""
-        if not self._notifier:
+        """Invoke the notifier callback for the highlighted request."""
+        if (request := self._highlighted_request()) is None or not self._notifier:
+            return
+        if action not in request.actions:
+            self.app.notify("This request takes no verdict now.")
             return
         try:
-            pending_list = self.query_one(_ID_PENDING, ListView)
-        except NoMatches:
-            return
-        item = pending_list.highlighted_child
-        if item is None:
-            self.app.notify("No pending request selected.")
-            return
-        nid = getattr(item, "clearance_nid", None)
-        if nid is None or nid not in self._pending:
-            return
-        try:
-            self._notifier.invoke_action(nid, action)
+            self._notifier.invoke_action(request.nid, action)
         except Exception as exc:
-            _log.debug("Failed to send %s verdict for %s: %s", action, nid, exc)
+            _log.debug("Failed to send %s verdict for %s: %s", action, request.nid, exc)
             self.app.notify(f"Failed to send verdict: {exc}")
 
     def action_dismiss_screen(self) -> None:
