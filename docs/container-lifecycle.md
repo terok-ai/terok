@@ -108,6 +108,13 @@ has been rebuilt. For CLI and Toad tasks:
   only for a missing container, incompatible input protocol or failed start.
   Inspection failures do not count as a missing container.
 
+If forced removal times out during recreation, Terok retries once by container
+ID. If Podman still lists the container as **Removing**, use
+`terok task restart <project> <task> --recreate` to finish removal. This works
+even when Podman can no longer inspect the writable layer. Terok checks the
+exact name, full ID and removal state again before removing that ID. A failed
+removal stops the launch.
+
 Both options reuse the task ID, gate token and host workspace. Neither
 resets the checkout. Replacement discards container-only changes, including
 unexported work in a sealed workspace. Headless containers cannot be

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 
@@ -52,6 +52,8 @@ def upgrade_task(tmp_path: Path, mock_runtime: MagicMock) -> Iterator[SimpleName
         patch.object(restart, "_launch_toad") as toad,
     ):
         image_protocol.return_value.labels = {}
+        mock_runtime.container.return_value.removing_id.return_value = None
+        sandbox.return_value.rm.return_value = [SimpleNamespace(removed=True)]
         yield SimpleNamespace(
             project=project,
             meta=meta,
@@ -500,6 +502,107 @@ def test_uncertain_inspection_never_authorizes_recreation(
     task.container.start.assert_not_called()
     task.container.stop.assert_not_called()
     task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+    task.toad.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["cli", "toad"])
+@pytest.mark.parametrize("inspectable", [False, True])
+def test_explicit_recreation_finishes_interrupted_removal(upgrade_task, mode, inspectable):
+    """Missing layers do not strand a task with a confirmed removal in progress."""
+    task = upgrade_task
+    task.meta["mode"] = mode
+    task.container.state = "removing"
+    task.container.id = "a" * 64
+    task.container.removing_id.return_value = task.container.id
+    if not inspectable:
+        task.container.inspect.side_effect = RuntimeInspectionError("layer not known")
+
+    restart.task_restart(task.project.name, "1", fresh=True)
+
+    task.image_protocol.assert_called_once()
+    task.container.stop.assert_not_called()
+    task.container.start.assert_not_called()
+    task.sandbox.rm.assert_called_once_with([task.container.id])
+    getattr(task, mode).assert_called_once()
+
+
+@pytest.mark.parametrize("current", [None, "b" * 64])
+def test_pending_removal_must_still_match_after_preflight(upgrade_task, current):
+    """A changed identity or state under the launch lock invalidates recovery."""
+    task = upgrade_task
+    task.container.inspect.side_effect = RuntimeInspectionError("layer not known")
+    task.container.removing_id.side_effect = ["a" * 64, current]
+    with pytest.raises(SystemExit, match="changed during restart"):
+        restart.task_restart(task.project.name, "1", fresh=True)
+    task.image_protocol.assert_called_once()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+
+
+@pytest.mark.parametrize("entrypoint", [restart.task_restart, restart.ensure_task_running])
+@pytest.mark.parametrize("conditional", [False, True])
+def test_only_explicit_recreate_can_recover_removal(upgrade_task, entrypoint, conditional):
+    """Neither attach nor conditional replacement recovers an uninspectable container."""
+    task = upgrade_task
+    task.container.inspect.side_effect = RuntimeInspectionError("layer not known")
+    task.container.removing_id.return_value = "a" * 64
+    with pytest.raises(SystemExit, match="layer not known"):
+        entrypoint(task.project.name, "1", recreate_if_needed=conditional)
+    task.container.removing_id.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+
+
+def test_conditional_recreate_never_finishes_an_inspectable_removal(upgrade_task):
+    """Even a readable container in Removing state requires explicit recreation."""
+    task = upgrade_task
+    task.container.state = "removing"
+    task.container.env = {}
+    with pytest.raises(SystemExit, match="being removed"):
+        restart.task_restart(task.project.name, "1", recreate_if_needed=True)
+    task.container.start.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+    task.cli.assert_not_called()
+
+
+def test_recovery_never_replays_headless_task(upgrade_task):
+    """A missing layer cannot grant permission to replay a headless prompt."""
+    task = upgrade_task
+    task.meta["mode"] = "run"
+    task.container.inspect.side_effect = RuntimeInspectionError("layer not known")
+    task.container.removing_id.return_value = "a" * 64
+    with pytest.raises(SystemExit, match="layer not known"):
+        restart.task_restart(task.project.name, "1", fresh=True)
+    task.container.removing_id.assert_not_called()
+    task.sandbox.rm.assert_not_called()
+
+
+def test_recreation_retries_timeout_once_by_id(upgrade_task):
+    """An interrupted teardown may succeed on a second removal of the same ID."""
+    task = upgrade_task
+    task.container.state = "exited"
+    task.container.id = "a" * 64
+    task.sandbox.rm.side_effect = [
+        [SimpleNamespace(removed=False, timed_out=True, error="timed out")],
+        [SimpleNamespace(removed=True)],
+    ]
+    restart.task_restart(task.project.name, "1", fresh=True)
+    assert task.sandbox.rm.call_args_list == [call([task.container.id])] * 2
+    task.cli.assert_called_once()
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_failed_removal_prevents_launch(upgrade_task, timeout):
+    """A refusal or an exhausted retry surfaces the removal error, not a name collision."""
+    task = upgrade_task
+    task.container.state = "exited"
+    reason = "timed out after 120s" if timeout else "storage busy"
+    task.sandbox.rm.return_value = [SimpleNamespace(removed=False, timed_out=timeout, error=reason)]
+    with pytest.raises(SystemExit, match=reason) as caught:
+        restart.task_restart(task.project.name, "1", fresh=True)
+    assert task.container.id in str(caught.value)
+    assert task.sandbox.rm.call_count == (2 if timeout else 1)
     task.cli.assert_not_called()
     task.toad.assert_not_called()
 
