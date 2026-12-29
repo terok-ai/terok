@@ -252,19 +252,17 @@ class ClearanceScreen(screen.Screen[None]):
         self.post_message(LifecyclePosted(event="exited", container=container, reason=reason))
 
     def compose(self) -> ComposeResult:
-        """Build header, pending list, event log.
+        """Build header, pending list, event log, and the footer that names the keys.
 
-        The footer is *not* composed here: when this screen is pushed
-        inside the host ``terok-tui`` app its parent ``Footer`` already
-        renders the active screen's bindings, and doubling up would
-        produce two footer bars.  The standalone [`ClearanceApp`][terok.tui.clearance_screen.ClearanceApp]
-        composes its own ``Footer`` so the bindings still show.
+        The footer belongs to this screen: it covers the screen below, and
+        the footer of that one with it.
         """
         yield Static(" Shield Clearance", id="clearance-header")
         pending = ListView(id="pending-list")
         pending.border_title = "Pending (0)"
         yield pending
         yield RichLog(auto_scroll=True, max_lines=1000, id="event-log")
+        yield Footer()
 
     async def on_mount(self) -> None:
         """Connect to every per-container clearance hub and start the multi-socket subscriber."""
@@ -509,19 +507,12 @@ class ClearanceScreen(screen.Screen[None]):
 class ClearanceApp(App):
     """Minimal Textual app containing only the ClearanceScreen.
 
-    The app-level ``Footer`` auto-renders the pushed screen's bindings, so
-    operators see ``a Allow  x Deny  Esc Back`` without us maintaining a
-    hand-written hint string.  The command palette (``^p``) is disabled —
-    this tool's surface is four verdict keys, and a palette prompt would
-    just confuse.
+    The command palette (``^p``) is disabled — this tool's surface is four
+    verdict keys, and a palette prompt would just confuse.
     """
 
     TITLE = "terok clearance"
     ENABLE_COMMAND_PALETTE = False
-
-    def compose(self) -> ComposeResult:
-        """Pair an app-level ``Footer`` with the pushed clearance screen."""
-        yield Footer()
 
     def on_mount(self) -> None:
         """Push the clearance screen on startup."""
