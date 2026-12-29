@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 _LABEL_IDLE = "PANIC"
 _LABEL_ARMED = "PRESS AGAIN TO PANIC"
-_DISARM_SECONDS = 5.0
+DISARM_SECONDS = 5.0
 
 
 class PanicButton(Static):
@@ -63,7 +63,7 @@ class PanicButton(Static):
         self._armed = True
         self.add_class("armed")
         self.update(_LABEL_ARMED)
-        self._disarm_timer = self.set_timer(_DISARM_SECONDS, self.disarm)
+        self._disarm_timer = self.set_timer(DISARM_SECONDS, self.disarm)
 
     def disarm(self) -> None:
         """Return to idle state, cancelling any pending timer."""

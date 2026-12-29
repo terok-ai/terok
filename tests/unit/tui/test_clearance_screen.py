@@ -453,7 +453,11 @@ class TestClearanceAppFooter:
     async def test_the_footer_on_the_screen_names_the_keys(self) -> None:
         """A footer of the app is on the screen below, which this one covers."""
         async with _mounted_screen() as (screen, _pending, _pilot):
-            keys = {key.key_display: key.description for key in screen.query("FooterKey")}
+            keys = {
+                key.key_display: key.description
+                for key in screen.query("FooterKey")
+                if key.is_on_screen
+            }
         assert keys == {"q": "Back", "a": "Allow", "x": "Deny", "m": "Mute task"}
 
     def test_command_palette_disabled(self) -> None:
