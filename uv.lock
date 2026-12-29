@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.16"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2799,6 +2799,7 @@ wheels = [
 [[package]]
 name = "terok"
 source = { editable = "." }
+default-groups = ["dev", "test"]
 dependencies = [
     { name = "argcomplete" },
     { name = "jinja2" },
@@ -2864,7 +2865,7 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl" },
-    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl" },
+    { name = "terok-executor", git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fvibe-console-vault" },
     { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl" },
     { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl" },
     { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
@@ -2932,8 +2933,8 @@ requires-dist = [
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a6"
-source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl" }
+version = "0.5.2a7.dev564+g2e855c8aa"
+source = { git = "https://github.com/sliwowitz/terok-executor?rev=fix%2Fvibe-console-vault#2e855c8aaf11e77be634f785b5be4d4bcea9ff6f" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2944,22 +2945,6 @@ dependencies = [
     { name = "terok-sandbox" },
     { name = "terok-util" },
     { name = "tomli-w" },
-]
-wheels = [
-    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl", hash = "sha256:64abb5a9fd734fac54eee005df7e17e7aa69764c7cacc5b4eceba3ab8ec8c20e" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agent-client-protocol", specifier = "~=1.1" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "rich", specifier = "~=15.0" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
-    { name = "tomli-w", specifier = "~=1.2" },
 ]
 
 [[package]]
