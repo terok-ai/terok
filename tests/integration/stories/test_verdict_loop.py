@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from terok_clearance import DecisionOutcome
 
 pytestmark = [pytest.mark.needs_dbus]
 
@@ -52,10 +53,10 @@ class _RecordingVerdictClient:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str]] = []
 
-    async def apply(self, container: str, dest: str, action: str) -> tuple[bool, str]:
+    async def apply(self, container: str, dest: str, action: str) -> DecisionOutcome:
         """Record and ack as if the real shield-exec succeeded."""
         self.calls.append((container, dest, action))
-        return True, ""
+        return DecisionOutcome(True)
 
     async def stop(self) -> None:  # pragma: no cover - lifecycle no-op
         """No-op: nothing to clean up."""

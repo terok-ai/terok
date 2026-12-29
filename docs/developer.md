@@ -287,7 +287,8 @@ Services come up in dependency order
 1. **Verdict helper** — [`VerdictServer`][terok_clearance.VerdictServer],
    a varlink wrapper that execs `terok-shield allow|deny`.
 2. **Clearance hub** — [`ClearanceHub`][terok_clearance.ClearanceHub],
-   fan-out point for shield events; holds a client to the verdict helper.
+   which holds the blocked connections that wait for a verdict, shows them to
+   every UI, and hands each verdict to the verdict helper once.
 3. **Git gate** (when wired) — [`GateServer`][terok_sandbox.gate.server.GateServer]
    serving git smart-HTTP against `<gate_base_path>/<project>.git`,
    validating the per-task `TEROK_GATE_TOKEN`.  Started before the vault
@@ -296,7 +297,7 @@ Services come up in dependency order
    substitutes real credentials for phantom tokens.
 5. **Vault SSH signer** — ssh-agent protocol backed by the vault DB.
 6. **Desktop notifier** — an [`EventSubscriber`][terok_clearance.EventSubscriber]
-   turning `connection_blocked` events into D-Bus popups; degrades to a
+   showing the hub's open questions as D-Bus popups; degrades to a
    no-op when no session bus exists.
 
 `services.clearance` (sidecar field `clearance`, rewritten by a terok

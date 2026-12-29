@@ -615,6 +615,19 @@ An expired prompt can no longer be answered.  The connection was refused
 when it was made, and it stays refused.  Like the mode, a changed lifetime
 applies at the task's next start.
 
+### What became of an answer
+
+The clearance screen and the desktop notification say what the shield
+reported, not which key was pressed:
+
+| Shown | Meaning |
+|-------|---------|
+| **Allowed**, **Denied** | The running shield has the verdict. |
+| **Blocked**, with a reason | The shield refused the verdict and changed nothing.  The prompt is open again. |
+| **Allow not confirmed**, **Deny not confirmed** | The verdict may or may not have taken effect.  Nothing sends it again: check with `terok shield rules`, or wait for the next refused connection, which opens the prompt again. |
+
+Every UI shows the same prompts, and the first answer counts.
+
 ---
 
 ## Reading Back What a Task Needed
