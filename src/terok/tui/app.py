@@ -205,6 +205,7 @@ if _HAS_TEXTUAL:
         TaskList,
         TaskMeta,
     )
+    from .widgets.panic_button import DISARM_SECONDS
     from .worker_log_screen import WorkerLogScreen
 
     # -- Dispatch tables mapping action IDs to handler method names ----------
@@ -2116,7 +2117,11 @@ if _HAS_TEXTUAL:
             await self._action_edit_global_config()
 
         async def action_panic(self) -> None:
-            """Emergency panic: arm the button (or fire if already armed)."""
+            """Emergency panic: arm the button (or fire if already armed).
+
+            The key works on the screens that cover the button too.  There a
+            notification asks for the second press.
+            """
             try:
                 btn = self.query_one("#panic-button", PanicButton)
             except Exception:
@@ -2124,8 +2129,10 @@ if _HAS_TEXTUAL:
                 return
             if btn._armed:
                 btn.fire()
-            else:
-                btn.arm()
+                return
+            btn.arm()
+            if self.screen is not btn.screen:
+                self.notify("Press P again to PANIC", severity="warning", timeout=DISARM_SECONDS)
 
         async def on_panic_button_fired(self, _event: PanicButton.Fired) -> None:
             """Handle the panic button completing its arm-then-fire sequence."""

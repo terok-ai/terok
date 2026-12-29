@@ -447,17 +447,18 @@ async def _mounted_screen() -> AsyncIterator[tuple[Any, Any, Any]]:
 
 
 class TestClearanceAppFooter:
-    """Standalone app composes a Footer and disables the command palette."""
+    """The operator sees what the keys do, and no command palette."""
 
-    def test_compose_yields_footer(self) -> None:
-        """``ClearanceApp.compose`` yields a Footer widget for the bindings bar."""
-        mod = _import_clearance()
-        app = mod.ClearanceApp()
-        yielded = list(app.compose())
-        assert len(yielded) == 1
-        # Class name compared by string because the module imports against
-        # Textual stubs (see tests/unit/tui/tui_test_helpers.py).
-        assert type(yielded[0]).__name__ == "Footer"
+    @pytest.mark.asyncio
+    async def test_the_footer_on_the_screen_names_the_keys(self) -> None:
+        """A footer of the app is on the screen below, which this one covers."""
+        async with _mounted_screen() as (screen, _pending, _pilot):
+            keys = {
+                key.key_display: key.description
+                for key in screen.query("FooterKey")
+                if key.is_on_screen
+            }
+        assert keys == {"q": "Back", "a": "Allow", "x": "Deny", "m": "Mute task"}
 
     def test_command_palette_disabled(self) -> None:
         """The clearance app turns off the ``^p`` palette binding entirely."""
