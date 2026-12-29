@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12, <3.16"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2799,7 +2799,6 @@ wheels = [
 [[package]]
 name = "terok"
 source = { editable = "." }
-default-groups = ["dev", "test"]
 dependencies = [
     { name = "argcomplete" },
     { name = "jinja2" },
@@ -2864,10 +2863,10 @@ requires-dist = [
     { name = "requests", specifier = "~=2.34" },
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-clearance", git = "https://github.com/sliwowitz/terok-clearance?rev=feat%2Fapproval-inbox" },
-    { name = "terok-executor", git = "https://github.com/sliwowitz/terok-executor?rev=feat%2Fapproval-inbox" },
-    { name = "terok-sandbox", git = "https://github.com/sliwowitz/terok-sandbox?rev=feat%2Fapproval-inbox" },
-    { name = "terok-shield", git = "https://github.com/sliwowitz/terok-shield?rev=feat%2Fapproval-inbox" },
+    { name = "terok-clearance", url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl" },
+    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl" },
+    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl" },
+    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl" },
     { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
     { name = "textual", extras = ["syntax"], specifier = "~=8.2.8" },
     { name = "textual-serve", specifier = "~=1.1" },
@@ -2909,8 +2908,8 @@ test = [
 
 [[package]]
 name = "terok-clearance"
-version = "0.8.4a2.dev287+gcf85f340b"
-source = { git = "https://github.com/sliwowitz/terok-clearance?rev=feat%2Fapproval-inbox#cf85f340bfbc97759988d48ad25da3e551bc2e82" }
+version = "0.8.4a2"
+source = { url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl" }
 dependencies = [
     { name = "asyncvarlink" },
     { name = "dbus-fast" },
@@ -2918,11 +2917,23 @@ dependencies = [
     { name = "pyyaml" },
     { name = "terok-util" },
 ]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl", hash = "sha256:ffb536c0ca2dfbb8ddb8ac7a88bf57a4d9af7db5643c81ded992699ee792167d" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncvarlink", specifier = "==0.3.3" },
+    { name = "dbus-fast", specifier = "~=5.0" },
+    { name = "pydantic", specifier = "~=2.14" },
+    { name = "pyyaml", specifier = "~=6.0" },
+    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
+]
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a6.dev562+gc1d0b3828"
-source = { git = "https://github.com/sliwowitz/terok-executor?rev=feat%2Fapproval-inbox#c1d0b38289dd043f960bb6aee99e06983fd478aa" }
+version = "0.5.2a6"
+source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2934,11 +2945,27 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl", hash = "sha256:64abb5a9fd734fac54eee005df7e17e7aa69764c7cacc5b4eceba3ab8ec8c20e" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agent-client-protocol", specifier = "~=1.1" },
+    { name = "jinja2", specifier = "~=3.1" },
+    { name = "prompt-toolkit", specifier = "~=3.0" },
+    { name = "pydantic", specifier = "~=2.13" },
+    { name = "rich", specifier = "~=15.0" },
+    { name = "ruamel-yaml", specifier = "==0.19.1" },
+    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl" },
+    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
+    { name = "tomli-w", specifier = "~=1.2" },
+]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a6.dev571+g265223867"
-source = { git = "https://github.com/sliwowitz/terok-sandbox?rev=feat%2Fapproval-inbox#2652238673c15f21dcd8fee0f6c68e361c9939fd" }
+version = "0.7.2a6"
+source = { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -2954,15 +2981,45 @@ dependencies = [
     { name = "terok-shield" },
     { name = "terok-util" },
 ]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl", hash = "sha256:d402bcd28f75ea774aa12d738df52aff376d8b81865a24b54da12b6b5a892e48" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = "~=3.14.3" },
+    { name = "cryptography", specifier = ">=50,<52" },
+    { name = "jinja2", specifier = "~=3.1" },
+    { name = "keyring", specifier = "~=25.7" },
+    { name = "packaging", specifier = "~=26.3" },
+    { name = "platformdirs", specifier = "~=4.12" },
+    { name = "prompt-toolkit", specifier = "~=3.0" },
+    { name = "pydantic", specifier = "~=2.13" },
+    { name = "ruamel-yaml", specifier = "==0.19.1" },
+    { name = "sqlcipher3", specifier = "==0.6.5" },
+    { name = "terok-clearance", url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl" },
+    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl" },
+    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
+]
 
 [[package]]
 name = "terok-shield"
-version = "0.10.1a3.dev443+gec2e94f3e"
-source = { git = "https://github.com/sliwowitz/terok-shield?rev=feat%2Fapproval-inbox#ec2e94f3e3547ef0376204ff38806193e68d44d2" }
+version = "0.10.1a3"
+source = { url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "terok-util" },
+]
+wheels = [
+    { url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl", hash = "sha256:6c9fe5c4e2927e74e72acad122932c0a6062c1908a41e2b0f85d6336613a04cc" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = "~=2.13" },
+    { name = "pyyaml", specifier = "~=6.0" },
+    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl" },
 ]
 
 [[package]]
