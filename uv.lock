@@ -2897,11 +2897,11 @@ requires-dist = [
     { name = "requests", specifier = "~=2.34" },
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-clearance", url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl" },
-    { name = "terok-executor", url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a7/terok_executor-0.5.2a7-py3-none-any.whl" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl" },
-    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" },
+    { name = "terok-clearance", specifier = ">=0.9.0,<0.10.0" },
+    { name = "terok-executor", specifier = ">=0.6.0,<0.7.0" },
+    { name = "terok-sandbox", specifier = ">=0.8.0,<0.9.0" },
+    { name = "terok-shield", specifier = ">=0.11.0,<0.12.0" },
+    { name = "terok-util", specifier = ">=0.5.1,<0.6.0" },
     { name = "textual", extras = ["syntax"], specifier = "~=8.2.8" },
     { name = "textual-serve", specifier = "~=1.1" },
     { name = "unique-namer", specifier = "~=1.6" },
@@ -2942,8 +2942,8 @@ test = [
 
 [[package]]
 name = "terok-clearance"
-version = "0.8.4a3"
-source = { url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl" }
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "asyncvarlink" },
     { name = "dbus-fast" },
@@ -2951,23 +2951,15 @@ dependencies = [
     { name = "pyyaml" },
     { name = "terok-util" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/37/1d/7b133e8a8cb92c5c2415490fbe473abeac0558081148d7aaac335504a2f2/terok_clearance-0.9.0.tar.gz", hash = "sha256:627c68d6e45c03f14ee3085c37e82542c9c4bd3c66c9b02182cb6bc73ac7e467", size = 298492, upload-time = "2026-12-30T19:30:05.447Z" }
 wheels = [
-    { url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl", hash = "sha256:bb8763c816c6709747c357661703610794a64ac16bf5e7e7a3d2c5212ad610f6" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "asyncvarlink", specifier = "==0.3.3" },
-    { name = "dbus-fast", specifier = "~=5.0" },
-    { name = "pydantic", specifier = "~=2.14" },
-    { name = "pyyaml", specifier = "~=6.0" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" },
+    { url = "https://files.pythonhosted.org/packages/a6/6d/13536772ff99a2ef22fb608e95191ad47d6a5515f49106554c22887db666/terok_clearance-0.9.0-py3-none-any.whl", hash = "sha256:94bbf7f1b63e6fe8d69717c386abe5489c4fd78caa18d183f42d3075e5d37a15", size = 98346, upload-time = "2026-12-30T19:30:03.958Z" },
 ]
 
 [[package]]
 name = "terok-executor"
-version = "0.5.2a7"
-source = { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a7/terok_executor-0.5.2a7-py3-none-any.whl" }
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2979,27 +2971,15 @@ dependencies = [
     { name = "terok-util" },
     { name = "tomli-w" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/85/3c/7205628a34ea079550efca169361d52b1697c928ab45a6993847183c77e4/terok_executor-0.6.0.tar.gz", hash = "sha256:0dc977e0bc187cd84c81d8d0b6a700cbb1acb8ba0b9b01c7ce5dadd1e3aeb5b5", size = 745558, upload-time = "2026-12-30T20:09:28.739Z" }
 wheels = [
-    { url = "https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a7/terok_executor-0.5.2a7-py3-none-any.whl", hash = "sha256:90fdb8a44eac588ff557b13dc715dc1af1bbd670ed0975901cd5f62aac2bbb87" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agent-client-protocol", specifier = "~=1.1" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "rich", specifier = "~=15.0" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "terok-sandbox", url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" },
-    { name = "tomli-w", specifier = "~=1.2" },
+    { url = "https://files.pythonhosted.org/packages/12/3c/07740afa69a41d7150a5ea56efbad6edbf487e5e2a81dfa962d12d0485b4/terok_executor-0.6.0-py3-none-any.whl", hash = "sha256:da677fdf93c8175f765429f6dc0a473d54670a88b58f34d48eaa994db93dca02", size = 336354, upload-time = "2026-12-30T20:09:27.45Z" },
 ]
 
 [[package]]
 name = "terok-sandbox"
-version = "0.7.2a7"
-source = { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl" }
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -3015,67 +2995,38 @@ dependencies = [
     { name = "terok-shield" },
     { name = "terok-util" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/5a/e2/5b0fcbd23eabeb02f134e76ece5decd0684f0d5bf7781bdc6738e6f15f2c/terok_sandbox-0.8.0.tar.gz", hash = "sha256:46ebdd0c479e1f9d959e875d215f216b9f85bc03bbe5ef0963256db59e4693e3", size = 1154834, upload-time = "2026-12-30T19:59:30.166Z" }
 wheels = [
-    { url = "https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl", hash = "sha256:11231e0fe1c6fbc113903ea3858744dded068354c3bf136c966fcb6b821c74fc" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = "~=3.14.3" },
-    { name = "cryptography", specifier = ">=50,<52" },
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "keyring", specifier = "~=25.7" },
-    { name = "packaging", specifier = "~=26.3" },
-    { name = "platformdirs", specifier = "~=4.12" },
-    { name = "prompt-toolkit", specifier = "~=3.0" },
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
-    { name = "sqlcipher3", specifier = ">=0.6.5,<=0.7.0" },
-    { name = "terok-clearance", url = "https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl" },
-    { name = "terok-shield", url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" },
+    { url = "https://files.pythonhosted.org/packages/35/bc/ec98d564141e01fad7f3408877f9637422573875761e640c989a5fbd32c3/terok_sandbox-0.8.0-py3-none-any.whl", hash = "sha256:14960e17bd35a730b87b23c41b13f0d9fbf0f8a126eb8e3857260d09f5920135", size = 507072, upload-time = "2026-12-30T19:59:28.115Z" },
 ]
 
 [[package]]
 name = "terok-shield"
-version = "0.10.1a4"
-source = { url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl" }
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "terok-util" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/41/80/bf8c39388ace3faf7fc98fa319abd1082a4cc72e9bb1a31705a82f0e418d/terok_shield-0.11.0.tar.gz", hash = "sha256:f8176ff076d24373274cb1fc1b8950db833259fe790bb1e700a6c67d4f1c49d8", size = 701438, upload-time = "2026-12-30T19:44:07.56Z" }
 wheels = [
-    { url = "https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl", hash = "sha256:11fc1f09fc5c00bbf2d6c266645bf54c0afdecc27ed611ba5e07b3398f8627bf" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pydantic", specifier = "~=2.13" },
-    { name = "pyyaml", specifier = "~=6.0" },
-    { name = "terok-util", url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" },
+    { url = "https://files.pythonhosted.org/packages/af/11/c54d62d8708ed0efd30d79b68fcf79683c2ba8ecd3c228bc4e4276540dc1/terok_shield-0.11.0-py3-none-any.whl", hash = "sha256:4d35b36297114417c3740695a6f9a79be7b5ab112f6edae2142c444e64c01fab", size = 258114, upload-time = "2026-12-30T19:44:06.222Z" },
 ]
 
 [[package]]
 name = "terok-util"
-version = "0.5.1a2"
-source = { url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl" }
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jinja2" },
     { name = "packaging" },
     { name = "platformdirs" },
     { name = "ruamel-yaml" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/21/58/4a639bb14354286241a1ff8bd52a0c7ec361f542bc4c03b2ea260f0e3702/terok_util-0.5.1.tar.gz", hash = "sha256:ad8a66a55d47885bb3be6b5faa3df960e25868475ff764db77d2136f04c95e07", size = 306940, upload-time = "2026-12-30T19:06:14.574Z" }
 wheels = [
-    { url = "https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl", hash = "sha256:f5fa3a4ece8fb708943c42b541b4158afb8b8764fd4020b2151427d1347895f4" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "jinja2", specifier = "~=3.1" },
-    { name = "packaging", specifier = "~=26.3" },
-    { name = "platformdirs", specifier = "~=4.12" },
-    { name = "ruamel-yaml", specifier = "==0.19.1" },
+    { url = "https://files.pythonhosted.org/packages/87/e8/0cb1a61738557c1a1f4f8bba679bdc3ff37fd3b8e17dbce18a9b326c81db/terok_util-0.5.1-py3-none-any.whl", hash = "sha256:81cf17f45fa64b3b0bb77c41bff9171afd57caf2e5c66259ec376615122bc264", size = 135217, upload-time = "2026-12-30T19:06:13.267Z" },
 ]
 
 [[package]]

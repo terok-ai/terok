@@ -6,6 +6,93 @@
      hand-kept section above the ledger is never promoted, and pushes the next
      generated section out of order. -->
 
+## v0.11.0 — Babel
+
+## Upgrading
+
+- Run `terok setup` again after upgrading. terok asks for it before it launches a task.
+- Rebuild the project images with `terok project build PROJECT --refresh-agents`, then re-create each CLI and Toad task with `terok task restart PROJECT TASK --recreate`. terok does not start a container that an earlier version prepared. The workspace on the host stays; the workspace of a sealed task is inside the container, so export it first. A headless task needs a new task with a new prompt ([#1391](https://github.com/terok-ai/terok/pull/1391), [executor#618](https://github.com/terok-ai/terok-executor/pull/618)).
+- Restart an open TUI. An old TUI does not see the firewall questions of tasks that start after the upgrade ([#1399](https://github.com/terok-ai/terok/pull/1399), [clearance#301](https://github.com/terok-ai/terok-clearance/pull/301)).
+- If you use OpenCode, import your settings: `terok config import-opencode FILE`. New images install OpenCode 2, which starts with empty folders. terok does not copy or delete the old settings and history ([#1385](https://github.com/terok-ai/terok/pull/1385), [executor#615](https://github.com/terok-ai/terok-executor/pull/615)).
+
+## Breaking Changes
+
+1. **Ports in `shield.allow`**: `host:22` opens port 22 only. Before, it opened the whole host. A port on a `shield.override` host stops the project from loading, and so does a comment inside a `shield.allow` entry; the message names the entry ([#1371](https://github.com/terok-ai/terok/pull/1371), [shield#510](https://github.com/terok-ai/terok-shield/pull/510)).
+2. **Private networks**: `100.64.0.0/10` (carrier NAT, Tailscale) now counts as private, so name such a host in `shield.allow`. `terok shield allow` on a private address fails; before, it reported a grant and opened nothing ([#1371](https://github.com/terok-ai/terok/pull/1371), [shield#510](https://github.com/terok-ai/terok-shield/pull/510), [shield#521](https://github.com/terok-ai/terok-shield/pull/521)).
+3. **DNS with the shield down**: a task can reach only its own resolver on ports 53 and 853. To use another DNS server, allow it ([shield#521](https://github.com/terok-ai/terok-shield/pull/521)).
+4. **Restart**: `terok task restart` and `attach` never replace a container on their own. `--recreate` replaces it, and `--recreate-if-needed` replaces it only when it is missing, too old or does not start ([#1391](https://github.com/terok-ai/terok/pull/1391)).
+5. **Plain HTTP beyond this machine**: terok refuses an address other than loopback in `terok-web --host` and `TEROK_PUBLIC_HOST`, unless `TEROK_ALLOW_CLEARTEXT=1` is set. The Docker image sets it ([#1361](https://github.com/terok-ai/terok/pull/1361)).
+6. **Leaked logins**: when an agent folder holds a real credential file, a launch asks before it continues, and stops where nobody can answer. `--yes` on `terok task run`, `attach` and `restart` answers for a script; `terok vault clean` removes the cause ([#1361](https://github.com/terok-ai/terok/pull/1361)).
+7. **Toad links**: each task has its own address, `TASK.PROJECT.localhost`, so two open tasks no longer sign each other out. `TEROK_PUBLIC_HOST=127.0.0.1` brings back the old form ([#1379](https://github.com/terok-ai/terok/pull/1379)).
+8. **Agent definitions**: remove `capabilities.add_dir` from your own agent files; terok refuses the key ([executor#610](https://github.com/terok-ai/terok-executor/pull/610)).
+
+## What's Changed
+
+<details><summary><b>Egress firewall</b>: hosts on your own network, and answers that hold</summary>
+
+- `shield.allow` and your own egress sets reach hosts on your own network, with a port or without. The built-in sets still open public addresses only ([#1371](https://github.com/terok-ai/terok/pull/1371), [shield#510](https://github.com/terok-ai/terok-shield/pull/510))
+- `terok shield reload` applies the current `project.yml` to a running task and keeps the shield up or down. In the TUI, press `p` on a task; `e` shows the rules in force ([#1371](https://github.com/terok-ai/terok/pull/1371))
+- each blocked destination is one question, the same in the TUI, on the desktop and in `terok clearance`. The first answer counts, and a screen that you open late shows every open question ([#1402](https://github.com/terok-ai/terok/pull/1402), [clearance#301](https://github.com/terok-ai/terok-clearance/pull/301))
+- an answer counts only when the firewall confirms it. A refused answer opens the question again with the reason, and an answer with an unknown result stays on the screen as *not confirmed* ([#1399](https://github.com/terok-ai/terok/pull/1399), [shield#523](https://github.com/terok-ai/terok-shield/pull/523))
+- the clearance screen shows its keys, and a key acts on the highlighted row ([#1399](https://github.com/terok-ai/terok/pull/1399), [#1403](https://github.com/terok-ai/terok/pull/1403))
+- fixes: an explicit grant no longer expires with the DNS answers ([shield#515](https://github.com/terok-ai/terok-shield/pull/515)), and on a DNS tier without dnsmasq, `shield.allow` no longer brings back a name that you denied ([shield#514](https://github.com/terok-ai/terok-shield/pull/514)). A slow DNS name no longer stops the lookup of the others ([shield#524](https://github.com/terok-ai/terok-shield/pull/524))
+
+</details>
+
+<details><summary><b>Logins, agent folders and SSH keys</b>: decide per project what is shared</summary>
+
+- the new screen **Agent folders and logins** (under **Auth**, or in the command palette) shows for each project which folders and logins its next task uses, and who shares them. Press Enter on a provider to log in, `s` to change the sharing ([#1397](https://github.com/terok-ai/terok/pull/1397))
+- `credentials.scope: shared-login` gives a project its own agent folders and keeps the shared logins. `project` separates both, and `shared` stays the default. `terok agents dir --project NAME` prints where the folders are ([#1397](https://github.com/terok-ai/terok/pull/1397), [executor#622](https://github.com/terok-ai/terok-executor/pull/622))
+- `terok auth --project NAME` asks before it replaces a login that other projects use ([#1397](https://github.com/terok-ai/terok/pull/1397))
+- host applications can use SSH keys from the vault: `terok ssh serve` opens agent sockets for them, and panic stops them too ([#1372](https://github.com/terok-ai/terok/pull/1372), [sandbox#631](https://github.com/terok-ai/terok-sandbox/pull/631)). Press `a` on the SSH keys screen to add such an application ([#1398](https://github.com/terok-ai/terok/pull/1398))
+- `terok config import-opencode FILE --project NAME` imports OpenCode settings for one project ([#1397](https://github.com/terok-ai/terok/pull/1397))
+- Vibe reads its account and plan through the vault, without a firewall prompt ([executor#627](https://github.com/terok-ai/terok-executor/pull/627))
+- fixes: a provider without a stored credential no longer breaks every task start after the first ([executor#614](https://github.com/terok-ai/terok-executor/pull/614)), Claude no longer asks about `/` at each start ([executor#610](https://github.com/terok-ai/terok-executor/pull/610)), and the SSH keys screen scrolls when it has many columns ([#1388](https://github.com/terok-ai/terok/pull/1388))
+
+</details>
+
+<details><summary><b>Tasks and images</b>: your work survives a restart</summary>
+
+- a restart, a new gate token or a changed security mode never resets, cleans or clones a workspace again. Before, an interrupted first clone could make a later start delete the checkout. If Git cannot reach its source, the task starts anyway ([#1391](https://github.com/terok-ai/terok/pull/1391), [executor#618](https://github.com/terok-ai/terok-executor/pull/618))
+- `--recreate` finishes a container removal that Podman left half done ([#1401](https://github.com/terok-ai/terok/pull/1401), [sandbox#647](https://github.com/terok-ai/terok-sandbox/pull/647))
+- the new-project wizards offer a folder that all tasks of the project share, and agents learn to put their files there. Existing projects do not change ([#1393](https://github.com/terok-ai/terok/pull/1393), [executor#619](https://github.com/terok-ai/terok-executor/pull/619))
+- `run.shm_size` sets the size of `/dev/shm`, for one project or for all ([#1387](https://github.com/terok-ai/terok/pull/1387))
+- `run.nested_containers` works on hosts without SELinux ([#1383](https://github.com/terok-ai/terok/pull/1383))
+- new images install yq 4.55.1 and SonarScanner 8.5.0 ([executor#629](https://github.com/terok-ai/terok-executor/pull/629))
+- a headless run that you started with `--no-follow` gets its exit code ([#1390](https://github.com/terok-ai/terok/pull/1390))
+
+</details>
+
+<details><summary><b>Git gate</b>: start without an upstream, add one later</summary>
+
+- set `git.upstream_url` on a project that started with the gate only, and sync: the gate adopts the upstream and keeps its own branches ([#1373](https://github.com/terok-ai/terok/pull/1373), [sandbox#632](https://github.com/terok-ai/terok-sandbox/pull/632))
+- a sync no longer proposes to replace a branch that is ahead of upstream. A branch on which both sides moved shows as *gate and upstream diverged* ([#1381](https://github.com/terok-ai/terok/pull/1381), [sandbox#636](https://github.com/terok-ai/terok-sandbox/pull/636))
+- a confirmed change and its backup happen together: without the backup, the change does not happen ([sandbox#636](https://github.com/terok-ai/terok-sandbox/pull/636))
+- the documentation says plainly what gatekeeping does not do: a task that holds a key or a login with write access can still change the upstream ([#1381](https://github.com/terok-ai/terok/pull/1381))
+
+</details>
+
+<details><summary><b>TUI</b>: failed starts come to you</summary>
+
+- a start that fails or waits for an answer shows in the counter at the bottom right, and its log offers the remedy as a button, for example **Recreate the container**. A launch question opens as a dialog ([#1392](https://github.com/terok-ai/terok/pull/1392))
+- quitting no longer waits for a headless run to end ([#1390](https://github.com/terok-ai/terok/pull/1390)), and `terok tui --tmux` opens a new TUI after a quit instead of an empty window ([#1389](https://github.com/terok-ai/terok/pull/1389))
+
+</details>
+
+<details><summary><b>Hardening</b>: tighter tokens, services and files</summary>
+
+- a task can use the SSH signer and the vault only with its own tokens, and the signer signs only SSH logins and Git signatures ([sandbox#643](https://github.com/terok-ai/terok-sandbox/pull/643))
+- the vault records each use of a credential, and does not follow a redirect from a public provider into your own network ([sandbox#643](https://github.com/terok-ai/terok-sandbox/pull/643))
+- `services.require_confinement: true` keeps the vault, signer, gate and clearance services from starting when the kernel cannot confine them completely. `terok sickbay` shows whether it can ([#1397](https://github.com/terok-ai/terok/pull/1397), [sandbox#643](https://github.com/terok-ai/terok-sandbox/pull/643))
+- a new `terok-web` password applies at once, and other web sites cannot connect to the web TUI ([#1360](https://github.com/terok-ai/terok/pull/1360))
+- task metadata and project archives are readable by you only, and terok refuses branch names that Git would refuse ([#1360](https://github.com/terok-ai/terok/pull/1360))
+- launch messages do not show the gate token ([sandbox#646](https://github.com/terok-ai/terok-sandbox/pull/646)), and a `git+ssh://` upstream no longer uses your own SSH agent without consent ([sandbox#618](https://github.com/terok-ai/terok-sandbox/pull/618))
+- on Alpine, the installers of the AppArmor and SELinux policies work when the install path contains a linked directory ([sandbox#650](https://github.com/terok-ai/terok-sandbox/pull/650))
+
+</details>
+
+**Full Changelog**: https://github.com/terok-ai/terok/compare/v0.10.1...v0.11.0
+
 ## v0.10.1 — Twenty-Six Hours
 
 Hotfix for certain upgrade paths: accept the clearance config section and report an unusable credentials section plainly in https://github.com/terok-ai/terok/pull/1355
