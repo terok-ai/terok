@@ -45,11 +45,11 @@ dependencies = [
     "unique-namer~=1.6",
     "textual-serve~=1.1",
     "jinja2~=3.1",
-    "terok-executor @ https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a6/terok_executor-0.5.2a6-py3-none-any.whl",
-    "terok-sandbox @ https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a6/terok_sandbox-0.7.2a6-py3-none-any.whl",
-    "terok-shield @ https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a3/terok_shield-0.10.1a3-py3-none-any.whl",
-    "terok-clearance @ https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a2/terok_clearance-0.8.4a2-py3-none-any.whl",
-    "terok-util @ https://github.com/terok-ai/terok-util/releases/download/v0.5.1a1/terok_util-0.5.1a1-py3-none-any.whl",
+    "terok-executor @ https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a7/terok_executor-0.5.2a7-py3-none-any.whl",
+    "terok-sandbox @ https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl",
+    "terok-shield @ https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl",
+    "terok-clearance @ https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl",
+    "terok-util @ https://github.com/terok-ai/terok-util/releases/download/v0.5.1a2/terok_util-0.5.1a2-py3-none-any.whl",
 ]
 
 [project.urls]
@@ -95,7 +95,7 @@ test = [
 # job (and the setup-uv cache) from carrying its wheel.  Opt in with
 # ``uv sync --group ide``.
 ide = [
-    "pydevd-pycharm==263.8311.194",
+    "pydevd-pycharm==263.9005.85",
 ]
 # Outside default-groups -- only the matrix runner pulls this in.
 # Keeping python-dbusmock here (rather than in "test") keeps CI's
