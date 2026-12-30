@@ -68,12 +68,10 @@ class TestShieldEndToEnd:
         assert "terok_shield" in output
 
     def test_allow_then_deny(self, shielded_container: str, real_shield: Shield) -> None:
-        """``shield.allow`` puts an IP in the t40 tier; ``shield.deny`` moves it to t20.
+        """``shield.allow`` puts an IP in the t40 tier; ``shield.deny`` puts it in t20 as well.
 
-        A deny is enforced as an explicit nftables set rather than
-        silently dropping the IP from the allow tier — the IP is still
-        present in the ruleset dump, just in a set the rules reject from,
-        with a logged reason.
+        The t20 tier rejects before t40 accepts, so the grant may stay in
+        its set: the deny wins, with a logged reason.
         """
         allowed = real_shield.allow(shielded_container, TEST_IP_RFC5737)
         assert allowed.live, "a running container takes the grant live, not at its next start"
@@ -85,9 +83,10 @@ class TestShieldEndToEnd:
         denied = real_shield.deny(shielded_container, TEST_IP_RFC5737)
         assert TEST_IP_RFC5737 in denied
         rules_after_deny = real_shield.rules(shielded_container)
-        assert TEST_IP_RFC5737 not in _nft_set(rules_after_deny, _SEED_SET)
-        assert TEST_IP_RFC5737 not in _nft_set(rules_after_deny, _ALLOW_SET)
         assert TEST_IP_RFC5737 in _nft_set(rules_after_deny, _DENY_SET)
+        deny_rule = next(ln for ln in rules_after_deny.splitlines() if f"@{_DENY_SET}" in ln)
+        assert "reject" in deny_rule
+        assert rules_after_deny.index(deny_rule) < rules_after_deny.index(f"@{policy_set}")
 
 
 # ── TestShieldEgress ──────────────────────────────────────
