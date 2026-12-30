@@ -129,31 +129,25 @@ class TestBypassContainerConnectivity:
         """Outbound HTTP works inside an unshielded container."""
         assert_reachable(unshielded_container, ALLOWED_TARGET_HTTP, timeout=10)
 
-    def test_shield_down_does_not_break_connectivity(self, unshielded_container: str) -> None:
-        """Calling shield_down on an unshielded container must not kill networking.
+    def test_shield_down_leaves_an_unshielded_container_alone(
+        self, unshielded_container: str
+    ) -> None:
+        """A shield down on a container without shield state is refused, and its network still works.
 
         This is the regression test for the bug where _apply_shield_policy()
         installed a down-posture nftables ruleset with input policy drop into a
         container that was never shielded, blocking all pasta-forwarded
         traffic.
         """
-        pytest.importorskip("terok_sandbox")
-
-        # Simulate what _apply_shield_policy does: call ShieldManager.down()
-        # on a container that was started WITHOUT shield pre_start — exactly
-        # as the production drop path does (see ``_shield_down_on_creation``).
+        # What _shield_down_on_creation does, without the pre_start before it.
         from terok.lib.integrations.sandbox import ShieldManager
         from terok.lib.orchestration.task_runners.shield import resolve_container_uuid
 
-        with tempfile.TemporaryDirectory() as td:
-            container_id = resolve_container_uuid(unshielded_container)
-            try:
-                ShieldManager(Path(td)).down(unshielded_container, container_id)
-            except Exception as exc:  # noqa: BLE001 - shield raises its own ExecError family
-                # nft missing in alpine, nsenter perms, etc.  The regression
-                # under test is a *successful* down that installs blocking
-                # rules, so a down that never applied proves nothing — skip
-                # loudly rather than pass silently.
-                pytest.skip(f"shield down unavailable in this environment: {exc}")
+        container_id = resolve_container_uuid(unshielded_container)
+        with (
+            tempfile.TemporaryDirectory() as td,
+            pytest.raises(RuntimeError, match="holds no state bundle"),
+        ):
+            ShieldManager(Path(td)).down(unshielded_container, container_id)
 
-            assert_reachable(unshielded_container, ALLOWED_TARGET_HTTP, timeout=10)
+        assert_reachable(unshielded_container, ALLOWED_TARGET_HTTP, timeout=10)
