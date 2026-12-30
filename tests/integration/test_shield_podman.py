@@ -84,7 +84,9 @@ class TestShieldEndToEnd:
         assert TEST_IP_RFC5737 in denied
         rules_after_deny = real_shield.rules(shielded_container)
         assert TEST_IP_RFC5737 in _nft_set(rules_after_deny, _DENY_SET)
-        assert rules_after_deny.index(f"@{_DENY_SET}") < rules_after_deny.index(f"@{policy_set}")
+        deny_rule = next(ln for ln in rules_after_deny.splitlines() if f"@{_DENY_SET}" in ln)
+        assert "reject" in deny_rule
+        assert rules_after_deny.index(deny_rule) < rules_after_deny.index(f"@{policy_set}")
 
 
 # ── TestShieldEgress ──────────────────────────────────────
