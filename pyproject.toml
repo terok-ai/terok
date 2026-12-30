@@ -45,7 +45,7 @@ dependencies = [
     "unique-namer~=1.6",
     "textual-serve~=1.1",
     "jinja2~=3.1",
-    "terok-executor @ https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a7/terok_executor-0.5.2a7-py3-none-any.whl",
+    "terok-executor @ https://github.com/terok-ai/terok-executor/releases/download/v0.5.2a8/terok_executor-0.5.2a8-py3-none-any.whl",
     "terok-sandbox @ https://github.com/terok-ai/terok-sandbox/releases/download/v0.7.2a7/terok_sandbox-0.7.2a7-py3-none-any.whl",
     "terok-shield @ https://github.com/terok-ai/terok-shield/releases/download/v0.10.1a4/terok_shield-0.10.1a4-py3-none-any.whl",
     "terok-clearance @ https://github.com/terok-ai/terok-clearance/releases/download/v0.8.4a3/terok_clearance-0.8.4a3-py3-none-any.whl",
