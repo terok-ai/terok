@@ -16,6 +16,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from textual.app import App
+from textual.screen import ModalScreen
+from textual.widgets import Button
 from textual.worker import WorkerState
 
 from terok.tui import tmux_session
@@ -180,46 +183,74 @@ class TestConfirmQuit:
         stub.action_quit.assert_not_awaited()
 
 
+async def _answers(guard: ModalScreen, *keys: str, click: str = "") -> list[object]:
+    """Show *guard*, press *keys*, click the button labelled *click*; return its answers."""
+    answers: list[object] = []
+    async with App().run_test(size=(80, 24)) as pilot:
+        await pilot.app.push_screen(guard, answers.append)
+        await pilot.press(*keys)
+        if click:
+            await pilot.click(next(b for b in guard.query(Button) if str(b.label) == click))
+        await pilot.pause()
+    return answers
+
+
 class TestQuitConfirmScreen:
-    """The guard modal quits only on a second ``q``."""
+    """The guard modal quits on a second ``q`` or on its button."""
 
-    def test_q_dismisses_true(self) -> None:
-        """Pressing ``q`` confirms the quit and stops the event."""
-        screen = QuitConfirmScreen.__new__(QuitConfirmScreen)
-        screen.dismiss = MagicMock()
-        event = SimpleNamespace(key="q", stop=MagicMock())
-        QuitConfirmScreen.on_key(screen, event)
-        event.stop.assert_called_once()
-        screen.dismiss.assert_called_once_with(True)
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [
+            pytest.param(["q"], True, id="qq-quits"),
+            pytest.param(["escape"], False, id="escape-cancels"),
+            pytest.param(["x"], False, id="other-key-cancels"),
+            pytest.param(["enter"], False, id="enter-without-a-button-cancels"),
+            pytest.param(["tab", "enter"], True, id="first-button-quits"),
+            pytest.param(["tab", "tab", "enter"], False, id="second-button-cancels"),
+            pytest.param(["tab", "tab", "shift+tab", "enter"], True, id="shift-tab-goes-back"),
+            pytest.param(["tab", "space"], False, id="space-cancels-on-a-button-too"),
+        ],
+    )
+    async def test_keyboard(self, keys: list[str], expected: bool) -> None:
+        """Only ``q`` and the focused quit button confirm."""
+        assert await _answers(QuitConfirmScreen(), *keys) == [expected]
 
-    def test_other_key_dismisses_false(self) -> None:
-        """Any other key returns to terok without quitting."""
-        screen = QuitConfirmScreen.__new__(QuitConfirmScreen)
-        screen.dismiss = MagicMock()
-        QuitConfirmScreen.on_key(screen, SimpleNamespace(key="x", stop=MagicMock()))
-        screen.dismiss.assert_called_once_with(False)
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("button", "expected"), [("Quit (q)", True), ("Back (Esc)", False)])
+    async def test_mouse(self, button: str, expected: bool) -> None:
+        """A click answers."""
+        assert await _answers(QuitConfirmScreen(), click=button) == [expected]
 
 
 class TestTmuxQuitScreen:
     """The tmux-aware guard maps q→detach, n→next window, anything else→cancel."""
 
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("key", "expected"),
+        ("keys", "expected"),
         [
-            pytest.param("q", "detach", id="qq-detaches"),
-            pytest.param("n", "next", id="qn-hops-windows"),
-            pytest.param("escape", None, id="escape-cancels"),
-            pytest.param("x", None, id="other-key-cancels"),
+            pytest.param(["q"], "detach", id="qq-detaches"),
+            pytest.param(["n"], "next", id="qn-hops-windows"),
+            pytest.param(["escape"], None, id="escape-cancels"),
+            pytest.param(["x"], None, id="other-key-cancels"),
+            pytest.param(["enter"], None, id="enter-without-a-button-cancels"),
+            pytest.param(["tab", "enter"], "detach", id="first-button-detaches"),
+            pytest.param(["tab", "tab", "enter"], "next", id="second-button-hops-windows"),
         ],
     )
-    def test_key_mapping(self, key: str, expected: str | None) -> None:
-        """Each quit flavour dismisses with its choice; the event never propagates."""
-        screen = TmuxQuitScreen.__new__(TmuxQuitScreen)
-        screen.dismiss = MagicMock()
-        event = SimpleNamespace(key=key, stop=MagicMock())
-        TmuxQuitScreen.on_key(screen, event)
-        event.stop.assert_called_once()
-        screen.dismiss.assert_called_once_with(expected)
+    async def test_keyboard(self, keys: list[str], expected: str | None) -> None:
+        """Each quit flavour dismisses with its choice."""
+        assert await _answers(TmuxQuitScreen(2), *keys) == [expected]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("button", "expected"),
+        [("To terminal (q)", "detach"), ("Next window (n)", "next"), ("Back (Esc)", None)],
+    )
+    async def test_mouse(self, button: str, expected: str | None) -> None:
+        """A click answers, and all three buttons fit on an 80x24 terminal."""
+        assert await _answers(TmuxQuitScreen(2), click=button) == [expected]
 
 
 class TestTmuxQuitChoice:
