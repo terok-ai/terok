@@ -906,10 +906,14 @@ task (see
 [agent directories](shared-dirs.md#shared-agent-configuration-directories)).
 An agent on an exposed login starts in a task that found no login, and asks
 for one itself.  Log in with `terok auth <name>`: the agent reads the login
-at its next start, in every task that mounts those folders, and no task
-needs recreating.  The launch warning and the *Agent credentials* row say so
-too.  A provider selected with `--provider` still needs its own credential
-in the task.
+at its next start, in every task that mounts those folders, and no such task
+needs recreating.  A sealed task keeps the copy of the folders that it was
+created with, so a login reaches the sealed tasks created after it.  When a
+launch finds neither a login nor a vault credential for the project's default
+agent, its warning names the folders and the command, and `terok sickbay`
+reports that agent in the *Agent credentials* row.  A provider selected with
+`--provider` or with `default_provider` still needs its own credential in the
+task.
 
 ### Agent folders and logins
 

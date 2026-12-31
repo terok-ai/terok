@@ -1575,6 +1575,7 @@ class TestAuthFlow:
         """A project-scoped request must not silently change the host-wide account."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance.push_screen_wait = mock.AsyncMock(return_value=False)
         with (
             mock.patch(
@@ -1617,6 +1618,7 @@ class TestAuthFlow:
         """Host-wide login with no L1 image offers a build; declined, it never launches."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance._build_host_auth_image = mock.AsyncMock(return_value=None)
         instance._launch_login_container = mock.AsyncMock()
         with (
@@ -1632,6 +1634,7 @@ class TestAuthFlow:
         """The login that asked for the image runs on it once the build is done."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance._build_host_auth_image = mock.AsyncMock(return_value="terok-l1:built")
         instance._launch_login_container = mock.AsyncMock()
         session = mock.Mock()
@@ -1646,10 +1649,31 @@ class TestAuthFlow:
         assert authenticator.prepare_login.call_args.kwargs["image"] == "terok-l1:built"
         instance._launch_login_container.assert_awaited_once_with(session)
 
+    def test_login_in_the_web_tui_is_refused_before_anything_is_prepared(self) -> None:
+        """The web TUI has no host terminal: it offers no build and asks no question."""
+        mixin = self._get_mixin()
+        instance = mock.Mock(spec=mixin)
+        instance.is_web = True
+        instance.notify = mock.Mock()
+        instance.push_screen_wait = mock.AsyncMock()
+        instance._build_host_auth_image = mock.AsyncMock()
+        with (
+            mock.patch("terok.lib.api.find_host_auth_image", return_value=None) as find_image,
+            mock.patch("terok.lib.api.Authenticator") as authenticator,
+        ):
+            run(mixin._auth_via_login(instance, "claude", project_name=None))
+        assert "web TUI" in instance.notify.call_args.args[0]
+        assert instance.notify.call_args.kwargs["severity"] == "error"
+        find_image.assert_not_called()
+        instance._build_host_auth_image.assert_not_awaited()
+        instance.push_screen_wait.assert_not_awaited()
+        authenticator.assert_not_called()
+
     def test_login_host_wide_prepares_and_launches(self) -> None:
         """Host-wide login resolves the L1 image, prepares a session, launches it."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance._launch_login_container = mock.AsyncMock()
         session = mock.Mock()
         authenticator = mock.Mock()
@@ -1667,6 +1691,7 @@ class TestAuthFlow:
         """``device_auth=True`` rides through to ``Authenticator.prepare_login``."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance._launch_login_container = mock.AsyncMock()
         authenticator = mock.Mock()
         authenticator.prepare_login.return_value = mock.Mock()
@@ -1682,6 +1707,7 @@ class TestAuthFlow:
         """Project-scoped login reuses the project's CLI image, skips host resolution."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
+        instance.is_web = False
         instance._launch_login_container = mock.AsyncMock()
         session = mock.Mock()
         authenticator = mock.Mock()

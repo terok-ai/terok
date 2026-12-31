@@ -606,6 +606,11 @@ class ProjectActionsMixin(_MixinBase):
 
         With *device_auth* the prepared session runs the provider's headless
         device-code login instead of the normal flow.
+
+        Hard-gated on ``App.is_web``: the login container attaches a host
+        terminal, and under textual-serve there is none.  The refusal comes
+        first, before the web user is asked to build an image for a login
+        that cannot run.
         """
         from ..lib.api import (
             Authenticator,
@@ -613,6 +618,15 @@ class ProjectActionsMixin(_MixinBase):
             find_host_auth_image,
             resolve_credential_routing,
         )
+
+        if self.is_web:
+            self.notify(
+                "The vendor login needs a host terminal — unavailable in the web TUI.  "
+                "Use API-key auth instead, or run `terok auth` on the host.",
+                severity="error",
+                timeout=12,
+            )
+            return
 
         # Heads-up before launching the auth container: a stale project image
         # bakes outdated login scripts (host-wide returns None — no warning).
@@ -703,16 +717,6 @@ class ProjectActionsMixin(_MixinBase):
         worker (the user closes the spawned terminal whenever they're
         done); the suspend branch captures inline.
         """
-        if self.is_web:
-            self.notify(
-                "The vendor login needs a host terminal — unavailable in the web TUI.  "
-                "Use API-key auth instead, or run `terok auth` on the host.",
-                severity="error",
-                timeout=12,
-            )
-            session.cleanup()
-            return
-
         method, _port = launch_login(session.argv, title=session.title)
         if method in ("tmux", "terminal"):
             self.notify(

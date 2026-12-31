@@ -504,7 +504,9 @@ def _warn_unready_default_agent(
     then says what the launch knows: it found no login file, or it read no
     login from the file it names, and the agent asks for a login when it
     starts without one.  It names the host command that makes a login.  The
-    agent reads the login at its next start, so no task needs recreating.
+    agent reads the login at its next start, so no task needs recreating —
+    except a sealed one, which keeps the copy of the folders that it was
+    created with, and the warning says that instead.
     """
     from ..util.ansi import supports_color, yellow
 
@@ -536,12 +538,17 @@ def _warn_unready_default_agent(
             if login_file
             else f"terok finds no login for {agent} in {folders}"
         )
+        reach = (
+            "a sealed task keeps the copy of the folders that it was created with, so a "
+            "login made on the host reaches new tasks only."
+            if project.is_sealed
+            else f"{agent} reads it at its next start, in every task that mounts them."
+        )
         lines = [
             f"Warning: {finding}.",
             f"  {agent} asks for one when it starts without a login.",
             f"  Log in on the host:  {command}",
-            f"  The login is a file in those folders: {agent} reads it at its next start, "
-            "in every task that mounts them.",
+            f"  The login is a file in those folders: {reach}",
         ]
         if not host_wide:
             lines.append(

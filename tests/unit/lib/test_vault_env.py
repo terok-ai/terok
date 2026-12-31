@@ -174,6 +174,7 @@ class TestUnreadyDefaultAgentHint:
             "name": "proj",
             "default_agent": None,
             "credentials_scope": "shared",
+            "is_sealed": False,
         }
         fields.update(overrides)
         return SimpleNamespace(**fields)
@@ -268,6 +269,17 @@ class TestUnreadyDefaultAgentHint:
         # Nothing here holds for a login that is the agent's own file.
         for vault_only in ("refuse to start", "egress firewall", "needs recreating"):
             assert vault_only not in err
+
+    @pytest.mark.parametrize("sealed", [False, True], ids=["mounted", "sealed"])
+    def test_a_login_reaches_a_sealed_task_only_when_the_task_is_new(
+        self, capsys: pytest.CaptureFixture[str], tmp_path: Path, sealed: bool
+    ) -> None:
+        """A sealed task holds a copy of the folders, so a later login never reaches it."""
+        with patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True):
+            err = self._warn({}, capsys, is_sealed=sealed, project_mounts_dir=tmp_path / "mounts")
+
+        assert ("reaches new tasks only" in err) is sealed
+        assert ("in every task that mounts them" in err) is not sealed
 
     def test_an_exposed_agent_with_a_login_prints_nothing(
         self, capsys: pytest.CaptureFixture[str]
@@ -869,6 +881,7 @@ _HANDLE_TOKEN = "TEROK_PROVIDER_ANTHROPIC_TOKEN"
 
 _NO_LOGIN_FILES = [
     pytest.param(None, id="no-file"),
+    pytest.param("", id="empty-file"),
     pytest.param("{}", id="empty-object"),
     pytest.param('{"claudeAiOauth": {"accessToken": ""}}', id="logged-out"),
     pytest.param('{"claudeAiOauth": null}', id="no-oauth-block"),
@@ -894,9 +907,11 @@ def test_an_exposed_agent_starts_before_its_folder_holds_a_login(
     """A task names its exposed agent, so the agent starts and asks for the login itself.
 
     The launch finds no login to hand on, and says what it saw: no login
-    file, or a file that it read no login from.  It still mounts the folder
-    writable and leaves the provider's hosts open, so the agent can make its
-    login from the task.
+    file, or a file that it read no login from.  An empty file is the mount
+    target that an earlier launch left, so it counts as no file.  A file
+    that does not parse is named once, however often the launch reads it.
+    The launch still mounts the folder writable and leaves the provider's
+    hosts open, so the agent can make its login from the task.
     """
     from terok_executor.provider.wrappers import EXPOSED_LOGINS_ENV
 
@@ -916,11 +931,11 @@ def test_an_exposed_agent_starts_before_its_folder_holds_a_login(
     assert {"api.anthropic.com", "platform.claude.com"} <= set(egress.provider_allow)
     err = capsys.readouterr().err
     folders = "the host-wide agent folders"
-    if content is None:
+    if not content:
         assert f"terok finds no login for claude in {folders}." in err
     else:
         assert f"terok reads no login from claude's login file in {folders} ({login})." in err
-    assert (f"cannot read {login}" in err) is (content == "not json")
+    assert err.count(f"cannot read {login}") == (content == "not json")
     assert "refuse to start" not in err
 
 
@@ -929,7 +944,10 @@ def test_an_exposed_agent_starts_before_its_folder_holds_a_login(
 def test_the_host_lists_an_exposed_login_exactly_when_a_task_finds_one(
     content: str | None,
 ) -> None:
-    """``terok auth`` and a launch read the folder alike, so they cannot disagree."""
+    """``terok auth`` and a launch read the folder alike, so they cannot disagree on it.
+
+    The vault is empty here: a credential in it gives the task a handle too.
+    """
     from terok.lib.core.config import sandbox_live_mounts_dir
     from terok.lib.domain.auth import authenticated_entries
     from terok.lib.orchestration.environment import build_task_env_and_volumes
