@@ -282,7 +282,7 @@ class ConsoleLogEntry:
         """Block until the entry finishes — unaffected by hiding any viewer.
 
         Lets a caller that genuinely needs the outcome (e.g. the
-        first-run flow deciding whether to chain into the wizard) await
+        passphrase change, which reports the tasks that did not restart) await
         completion without holding a modal open: the pump worker is
         app-scoped, so the entry finishes whether or not a
         [`WorkerLogScreen`][terok.tui.worker_log_screen.WorkerLogScreen]

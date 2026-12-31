@@ -2230,10 +2230,18 @@ class TmuxQuitScreen(screen.ModalScreen[str | None]):
 class RestartOfferScreen(screen.ModalScreen[bool]):
     """Offer to restart the TUI in place, after a change only a restart picks up.
 
-    *reason* says what changed.  Dismisses with ``True`` on ``r`` and
-    ``False`` on ``Esc`` or ``n``; other keys are ignored, so a key meant
-    for the screen below (a second Ctrl+S, say) does not answer the offer.
+    *reason* says what changed.  Dismisses with ``True`` to restart and
+    ``False`` to keep running, from a button or its key.  No button has the
+    focus at first: the offer can appear while the operator types, and an
+    Enter meant for the screen below must not answer it.
     """
+
+    AUTO_FOCUS = ""
+
+    BINDINGS = [
+        _modal_binding("r", "answer(True)", "Restart now"),
+        _modal_binding("escape,n", "answer(False)", "Later"),
+    ]
 
     CSS = """
     RestartOfferScreen {
@@ -2246,31 +2254,39 @@ class RestartOfferScreen(screen.ModalScreen[bool]):
         background: $surface;
         padding: 1 2;
     }
+    #restart-offer-reason {
+        width: auto;
+        margin-bottom: 1;
+    }
+    #restart-offer-buttons {
+        width: auto;
+        height: auto;
+    }
+    #restart-offer-buttons Button {
+        margin-right: 1;
+    }
     """
 
     def __init__(self, reason: str) -> None:
-        """Remember the *reason* the prompt shows above the restart key."""
+        """Remember the *reason* the prompt shows above the buttons."""
         super().__init__()
         self._reason = reason
 
     def compose(self) -> ComposeResult:
-        """A centred prompt: the reason, then the restart key."""
-        from textual.markup import escape
+        """A centred prompt: the reason, then the two answers."""
+        with Vertical(id="restart-offer"):
+            yield Static(self._reason, id="restart-offer-reason", markup=False)
+            with Horizontal(id="restart-offer-buttons"):
+                yield Button("Restart now (r)", id="restart-now", variant="primary")
+                yield Button("Later (Esc)", id="restart-later")
 
-        yield Static(
-            f"{escape(self._reason)}\n\n"
-            "\\[[$footer-key-foreground]r[/]] restart terok now\n"
-            "\\[[$footer-key-foreground]Esc[/]] keep running, restart later",
-            id="restart-offer",
-        )
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Answer with the pressed button."""
+        self.dismiss(event.button.id == "restart-now")
 
-    def on_key(self, event: events.Key) -> None:
-        """Restart on ``r``, keep running on ``Esc`` or ``n``; ignore any other key."""
-        event.stop()
-        if event.key == "r":
-            self.dismiss(True)
-        elif event.key in ("escape", "n"):
-            self.dismiss(False)
+    def action_answer(self, restart: bool) -> None:
+        """Answer from the keyboard."""
+        self.dismiss(restart)
 
 
 class LoginProgressScreen(screen.ModalScreen[None]):

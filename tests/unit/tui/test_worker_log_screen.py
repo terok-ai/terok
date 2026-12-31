@@ -295,6 +295,27 @@ async def test_escape_dismisses_running_viewer() -> None:
     assert entry.running, "escape backgrounds the entry, it keeps running"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("exit_code", "label"), [(0, "Done"), (1, "Close")])
+async def test_unhideable_log_stays_until_the_action_finishes(exit_code: int, label: str) -> None:
+    """No button and no Escape while the action runs; Enter closes the log afterwards."""
+    entry = _entry(lines=["working"])
+    async with App().run_test() as pilot:
+        log = WorkerLogScreen(entry, hideable=False)
+        await pilot.app.push_screen(log)
+        button = log.query_one("#worker-log-close", Button)
+        assert not button.display
+        await pilot.press("escape", "enter")
+        await pilot.pause()
+        assert pilot.app.screen is log
+        entry.finish(exit_code)
+        await pilot.pause()
+        assert button.display and str(button.label) == label
+        await pilot.press("enter")
+        await pilot.pause()
+        assert pilot.app.screen is not log
+
+
 # ── ANSI rendering + initial focus ────────────────────────────────────
 
 

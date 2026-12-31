@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from textual.app import App
 
 from terok.lib.core import version as version_mod
 from terok.tui import app as app_mod
@@ -158,33 +159,52 @@ class TestOfferUpdateRestart:
 
 
 class TestRestartOfferScreen:
-    """The modal answers only to an explicit key."""
+    """The modal answers to its buttons and keys, and to nothing else."""
 
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("key", "expected"),
+        ("keys", "expected"),
         [
-            pytest.param("r", True, id="r-restarts"),
-            pytest.param("escape", False, id="escape-keeps-running"),
-            pytest.param("n", False, id="n-keeps-running"),
+            pytest.param(["r"], True, id="r-restarts"),
+            pytest.param(["escape"], False, id="escape-keeps-running"),
+            pytest.param(["n"], False, id="n-keeps-running"),
+            pytest.param(["tab", "enter"], True, id="first-button-restarts"),
+            pytest.param(["tab", "tab", "enter"], False, id="second-button-keeps-running"),
         ],
     )
-    def test_key_mapping(self, key: str, expected: bool) -> None:
-        """``r`` confirms the restart; ``Esc`` or ``n`` keeps the TUI running."""
-        screen = RestartOfferScreen.__new__(RestartOfferScreen)
-        screen.dismiss = MagicMock()
-        event = SimpleNamespace(key=key, stop=MagicMock())
-        RestartOfferScreen.on_key(screen, event)
-        event.stop.assert_called_once()
-        screen.dismiss.assert_called_once_with(expected)
+    async def test_keyboard_answers(self, keys: list[str], expected: bool) -> None:
+        """Each answer has its own key, and Tab reaches its button."""
+        answer = MagicMock()
+        async with App().run_test() as pilot:
+            await pilot.app.push_screen(RestartOfferScreen("Updated."), answer)
+            await pilot.press(*keys)
+            await pilot.pause()
+        answer.assert_called_once_with(expected)
 
-    @pytest.mark.parametrize("key", ["x", "ctrl+s", "enter"])
-    def test_other_keys_do_not_answer(self, key: str) -> None:
-        """A key meant for the screen below — a second Ctrl+S — must not decline the offer."""
-        screen = RestartOfferScreen.__new__(RestartOfferScreen)
-        screen.dismiss = MagicMock()
-        event = SimpleNamespace(key=key, stop=MagicMock())
-        RestartOfferScreen.on_key(screen, event)
-        screen.dismiss.assert_not_called()
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("button", "expected"), [("#restart-now", True), ("#restart-later", False)]
+    )
+    async def test_mouse_answers(self, button: str, expected: bool) -> None:
+        """A click on a button answers the offer."""
+        answer = MagicMock()
+        async with App().run_test() as pilot:
+            await pilot.app.push_screen(RestartOfferScreen("Updated."), answer)
+            await pilot.click(button)
+            await pilot.pause()
+        answer.assert_called_once_with(expected)
+
+    @pytest.mark.asyncio
+    async def test_other_keys_do_not_answer(self) -> None:
+        """Keys meant for the screen below, a second Ctrl+S or an Enter, leave the offer open."""
+        answer = MagicMock()
+        async with App().run_test() as pilot:
+            offer = RestartOfferScreen("Updated.")
+            await pilot.app.push_screen(offer, answer)
+            await pilot.press("x", "ctrl+s", "enter")
+            await pilot.pause()
+            assert pilot.app.screen is offer
+        answer.assert_not_called()
 
 
 class TestRunTui:

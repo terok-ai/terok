@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple
 
+from rich.spinner import Spinner
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -79,8 +80,15 @@ class ConsoleActionRow(ListItem):
         )
 
 
+_SPINNER_REFRESH_S = 0.1
+
+
 class BackgroundActions(Static):
-    """Mouse-only status counter linking to the session's background actions."""
+    """Mouse-only status counter linking to the session's background actions.
+
+    A spinner turns while an action works.  It stops when every active
+    action waits for the operator, because nothing moves until they answer.
+    """
 
     can_focus = False
 
@@ -132,7 +140,10 @@ class BackgroundActions(Static):
             *([f"{waiting} needs input"] if waiting else []),
             *([f"{failed} failed"] if failed else []),
         ]
-        self.update(Text(" · ".join(parts)))
+        label = Text(" · ".join(parts))
+        spinning = len(active) > waiting and self.app.animation_level != "none"
+        self.update(Spinner("dots", label) if spinning else label)
+        self.auto_refresh = _SPINNER_REFRESH_S if spinning else None
         self.set_class(bool(failed), "failed")
         self.set_class(bool(waiting), "needs-input")
 
