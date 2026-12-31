@@ -6,6 +6,15 @@
      hand-kept section above the ledger is never promoted, and pushes the next
      generated section out of order. -->
 
+## v0.11.1 — Secondary Phase Modulator
+
+## What's Changed
+* Exposed logins start their agent, and the TUI builds the login image, https://github.com/terok-ai/terok/pull/1412
+* Create the shared directory during project initialization, https://github.com/terok-ai/terok/pull/1411
+* UI updates, https://github.com/terok-ai/terok/pull/1407, https://github.com/terok-ai/terok/pull/1410, https://github.com/terok-ai/terok/pull/1409
+
+**Full Changelog**: https://github.com/terok-ai/terok/compare/v0.11.0...v0.11.1
+
 ## v0.11.0 — Babel
 
 ## Upgrading
