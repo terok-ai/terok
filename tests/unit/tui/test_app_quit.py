@@ -209,6 +209,7 @@ class TestQuitConfirmScreen:
             pytest.param(["tab", "enter"], True, id="first-button-quits"),
             pytest.param(["tab", "tab", "enter"], False, id="second-button-cancels"),
             pytest.param(["tab", "tab", "shift+tab", "enter"], True, id="shift-tab-goes-back"),
+            pytest.param(["tab", "space"], False, id="space-cancels-on-a-button-too"),
         ],
     )
     async def test_keyboard(self, keys: list[str], expected: bool) -> None:

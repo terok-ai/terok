@@ -2182,7 +2182,7 @@ class _PromptScreen[AnswerT](screen.ModalScreen[AnswerT]):
     def _is_for_buttons(self, event: events.Key) -> bool:
         """Whether the key moves between the buttons or presses the focused one."""
         return event.key in ("tab", "shift+tab") or (
-            event.key in ("enter", "space") and self.focused is not None
+            event.key == "enter" and self.focused is not None
         )
 
 
