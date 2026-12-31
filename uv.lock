@@ -2899,7 +2899,7 @@ requires-dist = [
     { name = "rich", specifier = "~=15.0" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "terok-clearance", specifier = ">=0.9.0,<0.10.0" },
-    { name = "terok-executor", specifier = ">=0.6.0,<0.7.0" },
+    { name = "terok-executor", git = "https://github.com/terok-ai/terok-executor.git?rev=refs%2Fpull%2F632%2Fhead" },
     { name = "terok-sandbox", specifier = ">=0.8.0,<0.9.0" },
     { name = "terok-shield", specifier = ">=0.11.0,<0.12.0" },
     { name = "terok-util", specifier = ">=0.5.1,<0.6.0" },
@@ -2959,8 +2959,8 @@ wheels = [
 
 [[package]]
 name = "terok-executor"
-version = "0.6.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.6.1.dev4+g311729cf4"
+source = { git = "https://github.com/terok-ai/terok-executor.git?rev=refs%2Fpull%2F632%2Fhead#311729cf4e5d95a6e1d8f62b59985d8017ad56d4" }
 dependencies = [
     { name = "agent-client-protocol" },
     { name = "jinja2" },
@@ -2971,10 +2971,6 @@ dependencies = [
     { name = "terok-sandbox" },
     { name = "terok-util" },
     { name = "tomli-w" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/85/3c/7205628a34ea079550efca169361d52b1697c928ab45a6993847183c77e4/terok_executor-0.6.0.tar.gz", hash = "sha256:0dc977e0bc187cd84c81d8d0b6a700cbb1acb8ba0b9b01c7ce5dadd1e3aeb5b5", size = 745558, upload-time = "2026-12-30T20:09:28.739Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/12/3c/07740afa69a41d7150a5ea56efbad6edbf487e5e2a81dfa962d12d0485b4/terok_executor-0.6.0-py3-none-any.whl", hash = "sha256:da677fdf93c8175f765429f6dc0a473d54670a88b58f34d48eaa994db93dca02", size = 336354, upload-time = "2026-12-30T20:09:27.45Z" },
 ]
 
 [[package]]

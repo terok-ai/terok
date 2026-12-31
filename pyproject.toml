@@ -45,7 +45,7 @@ dependencies = [
     "unique-namer~=1.6",
     "textual-serve~=1.1",
     "jinja2~=3.1",
-    "terok-executor>=0.6.0,<0.7.0",
+    "terok-executor @ git+https://github.com/terok-ai/terok-executor.git@refs/pull/632/head",
     "terok-sandbox>=0.8.0,<0.9.0",
     "terok-shield>=0.11.0,<0.12.0",
     "terok-clearance>=0.9.0,<0.10.0",

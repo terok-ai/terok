@@ -53,6 +53,17 @@ def build_full(project_name: str) -> None:
     build_images(project_name, full_rebuild=True)
 
 
+def build_auth_image(provider: str, minimal: bool = False) -> None:
+    """Build the image that the host-wide *provider* login runs in.
+
+    With *minimal* the image holds *provider* alone, otherwise every
+    configured agent.
+    """
+    from terok.lib.api.agents import build_host_auth_image
+
+    print(f"Image: {build_host_auth_image(provider, minimal=minimal)}", flush=True)
+
+
 def init_ssh(project_name: str, comment: str | None = None) -> None:
     """Initialize a vault-backed key with the chosen comment and print its summary."""
     from terok.lib.api import get_project, summarize_ssh_init

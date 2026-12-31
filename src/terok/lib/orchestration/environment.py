@@ -70,13 +70,16 @@ def project_mounts_dir(project: ProjectConfig) -> Path:
 
 
 def exposed_logins(mounts_dir: Path, roster: AgentRoster | None = None) -> frozenset[str]:
-    """Which exposed providers have a real login file in these agent folders?"""
-    from terok.lib.integrations.executor import scan_leaked_credentials
+    """Which exposed agents hold a login in these agent folders?
+
+    The reading is the launch's own, so a listing names a login exactly when
+    a task finds one.  A file with no bearer in it is no login.
+    """
+    from terok.lib.integrations.executor import AgentRoster, exposed_logins as held_logins
 
     if not (exposed := exposed_credential_providers()):
         return frozenset()
-    held = scan_leaked_credentials(mounts_dir, roster=roster)
-    return exposed & {agent for agent, _ in held}
+    return held_logins(roster or AgentRoster.shared(), mounts_dir, exposed)
 
 
 def _check_project_credentials_present(project: ProjectConfig, roster: AgentRoster) -> None:
@@ -96,14 +99,16 @@ def _check_project_credentials_present(project: ProjectConfig, roster: AgentRost
     oversight (they edited project.yml but forgot
     ``terok auth --project <name>``), so it fails before the container
     starts, naming the recovery command.  An exposed login counts: it is in
-    the project's folders instead of the vault.
+    the project's folders instead of the vault.  Its file counts whatever
+    it holds, because the agent that owns the file can renew the login
+    from the task.
     """
     if project.credentials_scope != "project":
         return
 
     from terok.lib.integrations.executor import list_authenticated_agents
 
-    if list_authenticated_agents(scope=project.credential_set) or exposed_logins(
+    if list_authenticated_agents(scope=project.credential_set) or _exposed_login_files(
         project_mounts_dir(project), roster
     ):
         return
@@ -115,6 +120,19 @@ def _check_project_credentials_present(project: ProjectConfig, roster: AgentRost
         f"Authenticate before launching tasks:\n\n"
         f"  terok auth {agent} --project {project.name}\n"
     )
+
+
+def _exposed_login_files(mounts_dir: Path, roster: AgentRoster) -> dict[str, Path]:
+    """Return the login file of each exposed agent that has one in these agent folders.
+
+    A file counts whatever it holds.
+    """
+    from terok.lib.integrations.executor import scan_leaked_credentials
+
+    if not (exposed := exposed_credential_providers()):
+        return {}
+    held = scan_leaked_credentials(mounts_dir, roster=roster)
+    return {agent: path for agent, path in held if agent in exposed}
 
 
 _SPEC_CONSUMED_SEC_ENV_KEYS = frozenset({"CODE_REPO", "CLONE_FROM", "GIT_BRANCH"})
@@ -479,6 +497,12 @@ def _warn_unready_default_agent(
     up front.  That gets its own warning here too, whatever the handle says,
     so the operator hears it on the host before anyone runs the agent.  Advisory only: a task
     may run other agents, and its user may authenticate and recreate it.
+
+    An agent on an exposed login is the exception.  Its login is a file in
+    its own folders, the firewall leaves the provider's hosts open to the
+    task, and the wrapper starts the agent without a handle.  The warning
+    then says what the launch knows of that login
+    ([`_exposed_login_hint`][terok.lib.orchestration.environment._exposed_login_hint]).
     """
     from ..util.ansi import supports_color, yellow
 
@@ -498,16 +522,14 @@ def _warn_unready_default_agent(
     if not unrouted and f"{_provider_handle_prefix(provider)}TOKEN" in env:
         return
     command = f"terok auth {_auth_entry_for(roster, agent, provider)}"
+    host_wide = project.credentials_scope == "shared"
     # With a shared login too: an exposed one is a file in the project's own folders.
-    if project.credentials_scope != "shared":
+    if not host_wide:
         command += f" --project {project.name}"
-        if not selected_provider and agent in exposed_credential_providers():
-            warning = (
-                f"Warning: {agent} has no login in this project. Run {command} "
-                "or use host-wide folders (credentials.scope: shared)."
-            )
-            print(yellow(warning, supports_color()), file=sys.stderr)
-            return
+    if not selected_provider and agent in exposed_credential_providers():
+        lines = _exposed_login_hint(project, roster, agent, command, host_wide=host_wide)
+        print(yellow("\n".join(lines), supports_color()), file=sys.stderr)
+        return
     if unrouted:
         lines = [
             "Warning: claude cannot use the Claude OAuth login the vault holds: this "
@@ -527,6 +549,41 @@ def _warn_unready_default_agent(
         "  A task created before you authenticate needs recreating to pick the credential up.",
     ]
     print(yellow("\n".join(lines), supports_color()), file=sys.stderr)
+
+
+def _exposed_login_hint(
+    project: ProjectConfig, roster: AgentRoster, agent: str, command: str, *, host_wide: bool
+) -> list[str]:
+    """Say what a launch saw of *agent*'s exposed login, and where a new login goes.
+
+    The launch found no login file, or it read no login from the file that it
+    names.  The agent starts either way, and asks for a login when it has
+    none.  *command* makes one on the host.  That login is a file in the agent
+    folders: the agent reads it at its next start in every task that mounts
+    them, so no such task needs recreating.  A sealed task keeps the copy of
+    the folders that it was created with, and the hint says that instead.
+    """
+    folders = "the host-wide agent folders" if host_wide else "this project's agent folders"
+    login_file = _exposed_login_files(project_mounts_dir(project), roster).get(agent)
+    finding = (
+        f"terok reads no login from {agent}'s login file in {folders} ({login_file})"
+        if login_file
+        else f"terok finds no login for {agent} in {folders}"
+    )
+    reach = (
+        "a sealed task keeps the copy of the folders that it was created with, so a "
+        "login made on the host reaches new tasks only."
+        if project.is_sealed
+        else f"{agent} reads it at its next start, in every task that mounts them."
+    )
+    own_folders = "  Host-wide folders (credentials.scope: shared) hold one login for all projects."
+    return [
+        f"Warning: {finding}.",
+        f"  {agent} asks for one when it starts without a login.",
+        f"  Log in on the host:  {command}",
+        f"  The login is a file in those folders: {reach}",
+        *([] if host_wide else [own_folders]),
+    ]
 
 
 def _shared_config_patch_providers(roster: AgentRoster) -> frozenset[str]:

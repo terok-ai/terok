@@ -855,7 +855,10 @@ def _check_agent_credentials() -> _CheckResult:
     vault, so an agent started without a stored credential cannot connect —
     the bare ConnectionRefused of terok-ai/terok#1273, which the agent's
     wrapper now turns into a refusal naming ``terok auth``.  This row finds
-    it before a task does.
+    it before a task does.  An exposed login is the exception: the agent
+    keeps it in its own folders, and the firewall leaves its provider's
+    hosts open.  The row therefore names the firewall only when no missing
+    login is an exposed one.
 
     Checks what each project launches by default — its ``default_provider``
     when one is set, else its default agent's own credential — against the
@@ -867,6 +870,8 @@ def _check_agent_credentials() -> _CheckResult:
     already says why.  A stored Claude OAuth login that this configuration
     does not route is no credential claude can use, so it warns too.
     """
+    from ...lib.core.config import exposed_credential_providers
+
     label = "Agent credentials"
     try:
         missing = _missing_credentials()
@@ -894,11 +899,12 @@ def _check_agent_credentials() -> _CheckResult:
         ]
     scoped, entry, _ = missing[0]
     command = f"terok auth {entry}" + (f" --project {scoped}" if scoped else "")
+    behind_firewall = exposed_credential_providers().isdisjoint(entry for _, entry, _ in missing)
+    reason = " (in-container login is blocked by the egress firewall)" if behind_firewall else ""
     return (
         "warn",
         label,
-        f"no stored credential: {', '.join(names)} — run '{command}' on the host "
-        "(in-container login is blocked by the egress firewall)",
+        f"no stored credential: {', '.join(names)} — run '{command}' on the host{reason}",
     )
 
 

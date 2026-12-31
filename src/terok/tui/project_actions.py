@@ -41,6 +41,10 @@ from .shell_launch import launch_login
 #: container's last lines before the TUI redraws over them.
 _RESUME_PROMPT = "\n[Press Enter to return to TerokTUI] "
 
+#: Choice ids of the build offer for the image of a host-wide login.
+_AUTH_IMAGE_FULL = "full"
+_AUTH_IMAGE_MINIMAL = "minimal"
+
 if TYPE_CHECKING:
     from textual.app import App
 
@@ -602,6 +606,11 @@ class ProjectActionsMixin(_MixinBase):
 
         With *device_auth* the prepared session runs the provider's headless
         device-code login instead of the normal flow.
+
+        Hard-gated on ``App.is_web``: the login container attaches a host
+        terminal, and under textual-serve there is none.  The refusal comes
+        first, before the web user is asked to build an image for a login
+        that cannot run.
         """
         from ..lib.api import (
             Authenticator,
@@ -609,6 +618,15 @@ class ProjectActionsMixin(_MixinBase):
             find_host_auth_image,
             resolve_credential_routing,
         )
+
+        if self.is_web:
+            self.notify(
+                "The vendor login needs a host terminal — unavailable in the web TUI.  "
+                "Use API-key auth instead, or run `terok auth` on the host.",
+                severity="error",
+                timeout=12,
+            )
+            return
 
         # Heads-up before launching the auth container: a stale project image
         # bakes outdated login scripts (host-wide returns None — no warning).
@@ -620,14 +638,8 @@ class ProjectActionsMixin(_MixinBase):
         from .screens import ConfirmDestructiveScreen
 
         if project_name is None:
-            image = find_host_auth_image(provider)
+            image = find_host_auth_image(provider) or await self._build_host_auth_image(provider)
             if image is None:
-                self.notify(
-                    f"No agent image found for the {provider} login.  Run "
-                    "`terok image build` first, or use the per-project entry.",
-                    severity="warning",
-                    timeout=12,
-                )
                 return
         else:
             image = project_cli_image(project_name)
@@ -656,6 +668,44 @@ class ProjectActionsMixin(_MixinBase):
         )
         await self._launch_login_container(session)
 
+    async def _build_host_auth_image(self, provider: str) -> str | None:
+        """Offer to build the image that the host-wide *provider* login needs.
+
+        Returns the image once it is built.  Returns ``None`` when the
+        operator declines or the build gives *provider* no image.
+
+        The choices are those of the ``terok auth`` prompt: the image with
+        every configured agent, or the image with *provider* alone.  The
+        build log stays in front until the operator closes it, because the
+        login starts next and must not cover the result.
+        """
+        from ..lib.api import find_host_auth_image
+        from ..lib.api.agents import host_auth_image_tags
+        from .screens import ChoiceScreen
+        from .worker_log_screen import WorkerLogScreen
+
+        default_alias, per_agent = host_auth_image_tags(provider)
+        choice = await self.push_screen_wait(
+            ChoiceScreen(
+                f"The {provider} login needs an agent image.  Build one?",
+                [
+                    (_AUTH_IMAGE_FULL, f"Every configured agent (recommended): {default_alias}"),
+                    (_AUTH_IMAGE_MINIMAL, f"Only {provider}: {per_agent}"),
+                ],
+            )
+        )
+        if choice is None:
+            return None
+        entry = self.dispatch_console_action(
+            "terok.tui.worker_actions:build_auth_image",
+            provider,
+            choice == _AUTH_IMAGE_MINIMAL,
+            title=f"Building the agent image for the {provider} login",
+        )
+        await self.push_screen_wait(WorkerLogScreen(entry, hideable=False))
+        # A failed build has reported itself: the log shows it, and so does its toast.
+        return find_host_auth_image(provider) if entry.ok else None
+
     async def _launch_login_container(self, session: AuthSession) -> None:
         """Launch ``session.argv`` via tmux/terminal/suspend; capture on exit.
 
@@ -667,16 +717,6 @@ class ProjectActionsMixin(_MixinBase):
         worker (the user closes the spawned terminal whenever they're
         done); the suspend branch captures inline.
         """
-        if self.is_web:
-            self.notify(
-                "The vendor login needs a host terminal — unavailable in the web TUI.  "
-                "Use API-key auth instead, or run `terok auth` on the host.",
-                severity="error",
-                timeout=12,
-            )
-            session.cleanup()
-            return
-
         method, _port = launch_login(session.argv, title=session.title)
         if method in ("tmux", "terminal"):
             self.notify(

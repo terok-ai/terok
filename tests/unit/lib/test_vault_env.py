@@ -36,6 +36,14 @@ def _fresh_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
 def _roster() -> SimpleNamespace:
     """A roster double: claude → anthropic, codex → openai, openrouter its own provider."""
     return SimpleNamespace(
+        mounts=[
+            SimpleNamespace(
+                provider="claude", host_dir="_claude-config", credential_file=".credentials.json"
+            ),
+            SimpleNamespace(
+                provider="codex", host_dir="_codex-config", credential_file="auth.json"
+            ),
+        ],
         auth_providers={
             "claude": SimpleNamespace(credential_provider="anthropic"),
             "codex": SimpleNamespace(credential_provider="openai"),
@@ -166,6 +174,7 @@ class TestUnreadyDefaultAgentHint:
             "name": "proj",
             "default_agent": None,
             "credentials_scope": "shared",
+            "is_sealed": False,
         }
         fields.update(overrides)
         return SimpleNamespace(**fields)
@@ -218,6 +227,86 @@ class TestUnreadyDefaultAgentHint:
         err = self._warn({}, capsys, credentials_scope=scope)
 
         assert "terok auth claude --project proj" in err
+
+    @pytest.mark.parametrize(
+        ("scope", "folders", "command"),
+        [
+            pytest.param(
+                "shared", "the host-wide agent folders", "terok auth claude\n", id="shared"
+            ),
+            pytest.param(
+                "project",
+                "this project's agent folders",
+                "terok auth claude --project proj\n",
+                id="project",
+            ),
+            pytest.param(
+                "shared-login",
+                "this project's agent folders",
+                "terok auth claude --project proj\n",
+                id="shared-login",
+            ),
+        ],
+    )
+    def test_an_exposed_agent_without_a_login_will_ask_for_one(
+        self,
+        capsys: pytest.CaptureFixture[str],
+        tmp_path: Path,
+        scope: str,
+        folders: str,
+        command: str,
+    ) -> None:
+        """The agent starts on its own login; the hint names the folders that hold none."""
+        with patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True):
+            err = self._warn(
+                {}, capsys, credentials_scope=scope, project_mounts_dir=tmp_path / "mounts"
+            )
+
+        assert f"terok finds no login for claude in {folders}." in err
+        assert "asks for one" in err
+        assert command in err
+        assert ("credentials.scope: shared" in err) is (scope != "shared")
+        # Nothing here holds for a login that is the agent's own file.
+        for vault_only in ("refuse to start", "egress firewall", "needs recreating"):
+            assert vault_only not in err
+
+    @pytest.mark.parametrize("sealed", [False, True], ids=["mounted", "sealed"])
+    def test_a_login_reaches_a_sealed_task_only_when_the_task_is_new(
+        self, capsys: pytest.CaptureFixture[str], tmp_path: Path, sealed: bool
+    ) -> None:
+        """A sealed task holds a copy of the folders, so a later login never reaches it."""
+        with patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True):
+            err = self._warn({}, capsys, is_sealed=sealed, project_mounts_dir=tmp_path / "mounts")
+
+        assert ("reaches new tasks only" in err) is sealed
+        assert ("in every task that mounts them" in err) is not sealed
+
+    def test_an_exposed_agent_with_a_login_prints_nothing(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A login found at launch gives the task its handle, and there is nothing to say."""
+        with patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True):
+            assert self._warn(dict(_ANTHROPIC_HANDLE), capsys) == ""
+
+    def test_a_selected_provider_is_not_the_exposed_login(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A selection routes through the vault, so it still needs its own credential."""
+        with patch("terok.lib.core.config.is_claude_oauth_exposed", return_value=True):
+            err = self._warn({}, capsys, selected="openrouter")
+
+        assert "provider 'openrouter'" in err
+        assert "refuse to start" in err
+
+    def test_an_exposed_login_of_another_agent_does_not_speak_for_the_default(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Codex on an exposed login leaves a vault-routed claude as it was."""
+        with patch("terok.lib.core.config.is_codex_oauth_exposed", return_value=True):
+            err = self._warn({}, capsys)
+
+        assert "claude has no credential for its provider 'anthropic'" in err
+        assert "refuse to start" in err
 
     def test_a_provider_no_auth_entry_stores_is_named_as_itself(
         self, capsys: pytest.CaptureFixture[str]
@@ -786,3 +875,105 @@ def test_an_exposed_login_works_from_a_projects_own_folder(
     assert "/home/dev/.claude/.credentials.json" not in mounted
     assert login.read_text() == _REAL_LOGIN
     assert "api.anthropic.com" in egress.provider_allow
+
+
+_HANDLE_TOKEN = "TEROK_PROVIDER_ANTHROPIC_TOKEN"
+
+_NO_LOGIN_FILES = [
+    pytest.param(None, id="no-file"),
+    pytest.param("", id="empty-file"),
+    pytest.param("{}", id="empty-object"),
+    pytest.param('{"claudeAiOauth": {"accessToken": ""}}', id="logged-out"),
+    pytest.param('{"claudeAiOauth": null}', id="no-oauth-block"),
+    pytest.param("not json", id="not-json"),
+]
+"""What the folder of an exposed Claude holds while it holds no login."""
+
+
+def _write_login_file(folder: Path, content: str | None) -> Path:
+    """Put *content* where Claude keeps its login under *folder*; ``None`` leaves no file."""
+    login = folder / "_claude-config" / ".credentials.json"
+    login.parent.mkdir(parents=True, exist_ok=True)
+    if content is not None:
+        login.write_text(content)
+    return login
+
+
+@pytest.mark.usefixtures("exposed_claude")
+@pytest.mark.parametrize("content", _NO_LOGIN_FILES)
+def test_an_exposed_agent_starts_before_its_folder_holds_a_login(
+    content: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A task names its exposed agent, so the agent starts and asks for the login itself.
+
+    The launch finds no login to hand on, and says what it saw: no login
+    file, or a file that it read no login from.  An empty file is the mount
+    target that an earlier launch left, so it counts as no file.  A file
+    that does not parse is named once, however often the launch reads it.
+    The launch still mounts the folder writable and leaves the provider's
+    hosts open, so the agent can make its login from the task.
+    """
+    from terok_executor.provider.wrappers import EXPOSED_LOGINS_ENV
+
+    from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project()
+    login = _write_login_file(sandbox_live_mounts_dir(), content)
+
+    env, volumes, egress, _context = build_task_env_and_volumes(project, "abc12")
+
+    assert env[EXPOSED_LOGINS_ENV] == "claude"
+    assert _HANDLE_TOKEN not in env
+    mounted = {str(v.container_path): v for v in volumes}
+    assert not mounted["/home/dev/.claude"].read_only
+    assert "/home/dev/.claude/.credentials.json" not in mounted
+    assert {"api.anthropic.com", "platform.claude.com"} <= set(egress.provider_allow)
+    err = capsys.readouterr().err
+    folders = "the host-wide agent folders"
+    if not content:
+        assert f"terok finds no login for claude in {folders}." in err
+    else:
+        assert f"terok reads no login from claude's login file in {folders} ({login})." in err
+    assert err.count(f"cannot read {login}") == (content == "not json")
+    assert "refuse to start" not in err
+
+
+@pytest.mark.usefixtures("exposed_claude")
+@pytest.mark.parametrize("content", [*_NO_LOGIN_FILES, pytest.param(_REAL_LOGIN, id="login")])
+def test_the_host_lists_an_exposed_login_exactly_when_a_task_finds_one(
+    content: str | None,
+) -> None:
+    """``terok auth`` and a launch read the folder alike, so they cannot disagree on it.
+
+    The vault is empty here: a credential in it gives the task a handle too.
+    """
+    from terok.lib.core.config import sandbox_live_mounts_dir
+    from terok.lib.domain.auth import authenticated_entries
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project()
+    _write_login_file(sandbox_live_mounts_dir(), content)
+
+    env, *_ = build_task_env_and_volumes(project, "abc12")
+
+    listed = "claude" in authenticated_entries(None)
+    assert listed is (_HANDLE_TOKEN in env)
+    assert listed is (content == _REAL_LOGIN)
+
+
+@pytest.mark.usefixtures("exposed_claude")
+def test_a_projects_own_login_file_lets_it_launch_whatever_the_file_holds(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The launch stops for a project that never logged in, not for a login that ran out."""
+    from terok.lib.orchestration.environment import build_task_env_and_volumes
+
+    project = _wizard_project(credentials_scope="project")
+    login = _write_login_file(project.root / "mounts", "{}")
+
+    env, *_ = build_task_env_and_volumes(project, "abc12")
+
+    assert _HANDLE_TOKEN not in env
+    finding = f"reads no login from claude's login file in this project's agent folders ({login})"
+    assert finding in capsys.readouterr().err
