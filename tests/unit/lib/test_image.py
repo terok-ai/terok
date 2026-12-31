@@ -541,6 +541,26 @@ class TestBuildManifest:
         assert "l0" in manifest and "l1" in manifest and "l2_cli" in manifest
         assert all(manifest[k]["content_hash"] for k in ("l0", "l1"))
 
+    def test_snippet_edit_only_marks_l2_stale(self, mock_runtime: Mock) -> None:
+        """Only L2 needs a rebuild before and after regenerating the Dockerfiles."""
+        from terok.lib.core.projects import set_project_snippet_inline
+        from terok.lib.domain.project_state import get_project_state
+
+        project = "proj_snippet"
+        mock_runtime.image.return_value.exists.return_value = True
+        with image_project(project), patch("terok.lib.domain.project_state._scope_has_vault_key"):
+            build_commands(project)
+            set_project_snippet_inline(project, "RUN echo changed")
+            before = get_project_state(project)
+            generate_dockerfiles(project)
+            after = get_project_state(project)
+
+        assert before["dockerfiles_old"] is True
+        assert after["dockerfiles_old"] is False
+        for state in (before, after):
+            assert state["images_old"] is True
+            assert state["stale_layers"] == ["l2"]
+
     def test_refresh_agents_writes_fresh_hashes(self) -> None:
         """refresh_agents=True records current hashes, not carried-forward ones."""
         from terok.lib.orchestration.image import (
