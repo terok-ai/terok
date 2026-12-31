@@ -2127,7 +2127,66 @@ class GateBackupsScreen(screen.ModalScreen["tuple[str, str] | None"]):
         self.dismiss(None)
 
 
-class QuitConfirmScreen(screen.ModalScreen[bool]):
+class _PromptScreen[AnswerT](screen.ModalScreen[AnswerT]):
+    """A short text with a button for each answer, for the mouse and for Tab and Enter.
+
+    No button has the focus at first: a prompt can appear while the operator
+    types, and an Enter meant for the screen below must not press a button.
+    Subclasses add the keys that answer without a button.
+    """
+
+    AUTO_FOCUS = ""
+
+    DEFAULT_CSS = """
+    _PromptScreen {
+        align: center middle;
+    }
+    _PromptScreen > Vertical {
+        width: auto;
+        height: auto;
+        border: round $primary;
+        background: $surface;
+        padding: 1 2;
+    }
+    _PromptScreen Static {
+        width: auto;
+        margin-bottom: 1;
+    }
+    _PromptScreen Horizontal {
+        width: auto;
+        height: auto;
+    }
+    _PromptScreen Button {
+        margin-right: 1;
+    }
+    """
+
+    def __init__(self, text: str, answers: dict[str, AnswerT]) -> None:
+        """Show *text* (Textual markup) above one button per label in *answers*."""
+        super().__init__()
+        self._text = text
+        self._answers = answers
+
+    def compose(self) -> ComposeResult:
+        """A centred box: the text, then the buttons, the first one highlighted."""
+        with Vertical():
+            yield Static(self._text)
+            with Horizontal():
+                for i, label in enumerate(self._answers):
+                    yield Button(label, variant="default" if i else "primary")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Dismiss with the answer of the pressed button."""
+        self.dismiss(self._answers[str(event.button.label)])
+
+    def _is_for_buttons(self, event: events.Key) -> bool:
+        """Whether the key moves between the buttons or presses the focused one."""
+        return event.key in ("tab", "shift+tab") or (
+            event.key in ("enter", "space") and self.focused is not None
+        )
+
+
+class QuitConfirmScreen(_PromptScreen[bool]):
     """Second-``q`` guard so a stray keystroke can't kill the whole TUI.
 
     Dismisses with ``True`` when the operator presses ``q`` again, and
@@ -2135,34 +2194,22 @@ class QuitConfirmScreen(screen.ModalScreen[bool]):
     stays a single press; only quitting the app needs ``qq``.
     """
 
-    CSS = """
-    QuitConfirmScreen {
-        align: center middle;
-    }
-    #quit-confirm {
-        width: auto;
-        height: auto;
-        border: round $primary;
-        background: $surface;
-        padding: 1 2;
-    }
-    """
-
-    def compose(self) -> ComposeResult:
-        """A single centred prompt; the ``q`` shortcut wears the footer key colour."""
-        yield Static(
+    def __init__(self) -> None:
+        """Ask for the second ``q``; the shortcut wears the footer key colour."""
+        super().__init__(
             "Press \\[[$footer-key-foreground]q[/]] again to quit,\n"
             "any other key to go back to terok.",
-            id="quit-confirm",
+            {"Quit (q)": True, "Back (Esc)": False},
         )
 
     def on_key(self, event: events.Key) -> None:
         """Quit on a second ``q``; any other key returns to terok."""
-        event.stop()
-        self.dismiss(event.key == "q")
+        if not self._is_for_buttons(event):
+            event.stop()
+            self.dismiss(event.key == "q")
 
 
-class TmuxQuitScreen(screen.ModalScreen[str | None]):
+class TmuxQuitScreen(_PromptScreen[str | None]):
     """tmux-aware second-``q`` guard: quitting would drop the user into another window.
 
     Shown instead of [`QuitConfirmScreen`][terok.tui.screens.QuitConfirmScreen]
@@ -2179,34 +2226,16 @@ class TmuxQuitScreen(screen.ModalScreen[str | None]):
     Sized to stay comfortable on an 80x24 terminal.
     """
 
-    CSS = """
-    TmuxQuitScreen {
-        align: center middle;
-    }
-    #tmux-quit-confirm {
-        width: auto;
-        height: auto;
-        border: round $primary;
-        background: $surface;
-        padding: 1 2;
-    }
-    """
-
     def __init__(self, other_windows: int) -> None:
-        """Remember how many sibling tmux windows stay open after the quit."""
-        super().__init__()
-        self._other_windows = other_windows
-
-    def compose(self) -> ComposeResult:
-        """A centred, 80x24-safe prompt mapping each quit flavour to its key.
+        """Map each quit flavour to its key, for *other_windows* that stay open.
 
         Accents are deliberately sparse: a bold title, the footer key
         colour on the three key hints, dim for the parenthetical asides —
         everything else stays plain so the choices carry the emphasis.
         """
         key = "$footer-key-foreground"
-        windows = f"{self._other_windows} other window" + ("s" if self._other_windows != 1 else "")
-        yield Static(
+        windows = f"{other_windows} other window" + ("s" if other_windows != 1 else "")
+        super().__init__(
             f"[bold]Quit terok?[/]\n"
             f"\n"
             f"terok is running inside a tmux window.  Closing it leaves\n"
@@ -2218,71 +2247,34 @@ class TmuxQuitScreen(screen.ModalScreen[str | None]):
             f"          [dim]come back any time with 'terok tui --tmux'[/]\n"
             f"\n"
             f"[dim]any other key: back to terok[/]",
-            id="tmux-quit-confirm",
+            {"To terminal (q)": "detach", "Next window (n)": "next", "Back (Esc)": None},
         )
 
     def on_key(self, event: events.Key) -> None:
         """Map ``q`` to detach-quit, ``n`` to next-window-quit, anything else to cancel."""
-        event.stop()
-        self.dismiss({"q": "detach", "n": "next"}.get(event.key))
+        if not self._is_for_buttons(event):
+            event.stop()
+            self.dismiss({"q": "detach", "n": "next"}.get(event.key))
 
 
-class RestartOfferScreen(screen.ModalScreen[bool]):
+class RestartOfferScreen(_PromptScreen[bool]):
     """Offer to restart the TUI in place, after a change only a restart picks up.
 
     *reason* says what changed.  Dismisses with ``True`` to restart and
-    ``False`` to keep running, from a button or its key.  No button has the
-    focus at first: the offer can appear while the operator types, and an
-    Enter meant for the screen below must not answer it.
+    ``False`` to keep running, from a button or its key.  Any other key is
+    ignored, so a second Ctrl+S, say, does not decline the offer.
     """
-
-    AUTO_FOCUS = ""
 
     BINDINGS = [
         _modal_binding("r", "answer(True)", "Restart now"),
         _modal_binding("escape,n", "answer(False)", "Later"),
     ]
 
-    CSS = """
-    RestartOfferScreen {
-        align: center middle;
-    }
-    #restart-offer {
-        width: auto;
-        height: auto;
-        border: round $primary;
-        background: $surface;
-        padding: 1 2;
-    }
-    #restart-offer-reason {
-        width: auto;
-        margin-bottom: 1;
-    }
-    #restart-offer-buttons {
-        width: auto;
-        height: auto;
-    }
-    #restart-offer-buttons Button {
-        margin-right: 1;
-    }
-    """
-
     def __init__(self, reason: str) -> None:
-        """Remember the *reason* the prompt shows above the buttons."""
-        super().__init__()
-        self._reason = reason
+        """Show the *reason* above the two answers."""
+        from textual.markup import escape
 
-    def compose(self) -> ComposeResult:
-        """A centred prompt: the reason, then the two answers."""
-        with Vertical(id="restart-offer"):
-            yield Static(self._reason, id="restart-offer-reason", markup=False)
-            with Horizontal(id="restart-offer-buttons"):
-                yield Button("Restart now (r)", id="restart-now", variant="primary")
-                yield Button("Later (Esc)", id="restart-later")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        """Answer with the pressed button."""
-        self.dismiss(event.button.id == "restart-now")
+        super().__init__(escape(reason), {"Restart now (r)": True, "Later (Esc)": False})
 
     def action_answer(self, restart: bool) -> None:
         """Answer from the keyboard."""

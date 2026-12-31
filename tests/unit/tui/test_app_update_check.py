@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from textual.app import App
+from textual.widgets import Button
 
 from terok.lib.core import version as version_mod
 from terok.tui import app as app_mod
@@ -183,14 +184,15 @@ class TestRestartOfferScreen:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("button", "expected"), [("#restart-now", True), ("#restart-later", False)]
+        ("button", "expected"), [("Restart now (r)", True), ("Later (Esc)", False)]
     )
     async def test_mouse_answers(self, button: str, expected: bool) -> None:
         """A click on a button answers the offer."""
         answer = MagicMock()
         async with App().run_test() as pilot:
-            await pilot.app.push_screen(RestartOfferScreen("Updated."), answer)
-            await pilot.click(button)
+            offer = RestartOfferScreen("Updated.")
+            await pilot.app.push_screen(offer, answer)
+            await pilot.click(next(b for b in offer.query(Button) if str(b.label) == button))
             await pilot.pause()
         answer.assert_called_once_with(expected)
 
