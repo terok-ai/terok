@@ -976,6 +976,7 @@ async def test_init_offers_editable_key_comment_before_creating(choice: str | No
                 if isinstance(app.screen, SshKeyCommentScreen):
                     break
             assert isinstance(app.screen, SshKeyCommentScreen)
+            project.ensure_shared_dir.assert_called_once_with()
             comment = app.screen.query_one(Input)
             assert comment.value == "demo-1"
             project.provision_ssh_key.assert_not_called()

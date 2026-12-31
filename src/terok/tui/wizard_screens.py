@@ -991,7 +991,7 @@ class InitProgressScreen(ModalScreen[InitOutcome]):
             self._unsubscribe_state()
 
     async def _run_init(self) -> None:
-        """Prepare SSH interactively, then hand remaining work to the app.
+        """Prepare the project share and SSH, then hand remaining work to the app.
 
         Runs inside the ``@work`` context established by
         `_run_init_with_confirm` — no extra decorator needed;
@@ -1009,6 +1009,8 @@ class InitProgressScreen(ModalScreen[InitOutcome]):
 
         try:
             project = get_project(self._project_name)
+            await asyncio.to_thread(project.ensure_shared_dir)
+
             # Step 1: SSH
             self._mark("ssh", "running")
             suggestion = await asyncio.to_thread(project.suggested_ssh_key_comment)
