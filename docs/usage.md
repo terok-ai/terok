@@ -828,7 +828,9 @@ login needs no shared-write confirmation. API keys still use the configured
 vault, even when OAuth exposure is enabled.
 
 The interactive menu and TUI mark entries that have a stored credential
-with `✓ authenticated`, checking the relevant vault or exposed file.
+with `✓ authenticated`, checking the relevant vault or exposed file.  An
+exposed file counts when a task finds a login in it: the mark and a launch
+read the file the same way.
 Re-authenticating a badged entry replaces the stored credential — the
 single-provider form prints a heads-up first. When the vault can't be
 read — not yet provisioned or currently sealed — both surfaces say so
@@ -839,6 +841,12 @@ Each provider offers the methods its vendor supports — the vendor login
 support it, e.g. Codex), and API key (paste, no container needed). When a
 provider offers more than one, `terok auth` shows a chooser; the TUI's auth
 flow presents the same choices.
+
+A host-wide vendor login runs in an agent image that holds the provider: the
+default image, the image of the configured agent selection (`image.agents`),
+or an image with the provider alone.  When the host has none of them,
+`terok auth` and the TUI offer to build one, either with every configured
+agent or with the provider alone, and the login continues on it.
 
 Vibe's vendor login is its browser sign-in, which issues a key tied to your
 Vibe plan. It needs no browser in the container: in Vibe's setup, choose
@@ -891,6 +899,17 @@ handle stays in place for the task's other agents, so the task carries a
 claude-only signal for it.  `claude --provider anthropic` still reaches the
 model through the vault.  Store an API key with `terok auth claude`, or turn
 routing back on.
+
+**An exposed login is the exception.**  It is a file in the agent's folders,
+not a vault entry, and the firewall leaves the provider's hosts open to the
+task (see
+[agent directories](shared-dirs.md#shared-agent-configuration-directories)).
+An agent on an exposed login starts in a task that found no login, and asks
+for one itself.  Log in with `terok auth <name>`: the agent reads the login
+at its next start, in every task that mounts those folders, and no task
+needs recreating.  The launch warning and the *Agent credentials* row say so
+too.  A provider selected with `--provider` still needs its own credential
+in the task.
 
 ### Agent folders and logins
 

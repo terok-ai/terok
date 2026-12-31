@@ -77,7 +77,8 @@ and authenticate with `terok auth <provider> --project <name>`.
 
 An exposed login (`agent.<name>.expose_oauth_token`, for Claude and Codex) is a
 file in the agent directories, not in the vault.  The agent reads and renews it
-there, and the firewall allows the provider's hosts for it.
+there, and the firewall allows the provider's hosts for it.  The agent starts
+in a task whose directories hold no login yet, and asks for one itself.
 
 - With `shared`, all tasks use the one host-wide directory and the one login in it.
 - A project with its own directories needs its own exposed OAuth login:

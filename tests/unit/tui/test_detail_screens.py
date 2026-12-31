@@ -1613,16 +1613,38 @@ class TestAuthFlow:
 
     # ---- _auth_via_login ----
 
-    def test_login_host_wide_missing_image_warns(self) -> None:
-        """Host-wide login with no L1 image present warns and never launches."""
+    def test_login_host_wide_missing_image_offers_a_build(self) -> None:
+        """Host-wide login with no L1 image offers a build; declined, it never launches."""
         mixin = self._get_mixin()
         instance = mock.Mock(spec=mixin)
-        instance.notify = mock.Mock()
+        instance._build_host_auth_image = mock.AsyncMock(return_value=None)
         instance._launch_login_container = mock.AsyncMock()
-        with mock.patch("terok.lib.api.find_host_auth_image", return_value=None):
+        with (
+            mock.patch("terok.lib.api.find_host_auth_image", return_value=None),
+            mock.patch("terok.lib.api.Authenticator") as authenticator,
+        ):
             run(mixin._auth_via_login(instance, "claude", project_name=None))
-        assert instance.notify.call_args.kwargs.get("severity") == "warning"
+        instance._build_host_auth_image.assert_awaited_once_with("claude")
+        authenticator.assert_not_called()
         instance._launch_login_container.assert_not_awaited()
+
+    def test_login_host_wide_continues_on_the_built_image(self) -> None:
+        """The login that asked for the image runs on it once the build is done."""
+        mixin = self._get_mixin()
+        instance = mock.Mock(spec=mixin)
+        instance._build_host_auth_image = mock.AsyncMock(return_value="terok-l1:built")
+        instance._launch_login_container = mock.AsyncMock()
+        session = mock.Mock()
+        authenticator = mock.Mock()
+        authenticator.prepare_login.return_value = session
+        with (
+            mock.patch("terok.lib.api.find_host_auth_image", return_value=None),
+            mock.patch("terok.lib.api.Authenticator", return_value=authenticator),
+            mock.patch("terok.lib.core.config.sandbox_live_mounts_dir", return_value=MOCK_BASE),
+        ):
+            run(mixin._auth_via_login(instance, "claude", project_name=None))
+        assert authenticator.prepare_login.call_args.kwargs["image"] == "terok-l1:built"
+        instance._launch_login_container.assert_awaited_once_with(session)
 
     def test_login_host_wide_prepares_and_launches(self) -> None:
         """Host-wide login resolves the L1 image, prepares a session, launches it."""

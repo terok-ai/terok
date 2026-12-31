@@ -557,8 +557,15 @@ class TestResolveHostAuthImage:
             auth._resolve_host_auth_image("claude")
         assert "terok project build" in str(exc.value) or "terok executor" in str(exc.value)
 
-    def test_y_choice_builds_full_default(self) -> None:
-        """[Y] (default) routes to ensure_default_l1 with the user's agent set."""
+    @pytest.mark.parametrize(
+        ("configured", "built"),
+        [("all", "all"), ("claude,codex", ("claude", "codex"))],
+        ids=["all", "comma-list"],
+    )
+    def test_y_choice_builds_full_default(
+        self, configured: str, built: str | tuple[str, ...]
+    ) -> None:
+        """[Y] (default) builds the user's agent set and gives it the default alias."""
         from terok.lib.domain import auth
 
         with (
@@ -568,23 +575,20 @@ class TestResolveHostAuthImage:
             patch("sys.stdout.isatty", return_value=True),
             patch(
                 "terok.lib.integrations.executor.ExecutorConfigView.image_agents",
-                return_value="all",
+                return_value=configured,
             ),
             patch(
                 "terok.lib.integrations.executor.ExecutorConfigView.image_base_image",
                 return_value="ubuntu:24.04",
             ),
             patch("builtins.input", return_value=""),  # empty → default Y
-            patch(
-                "terok.lib.integrations.executor.ImageBuilder.ensure_default_l1",
-                return_value="terok-l1-cli:ubuntu-24.04",
-            ) as mock_ensure,
-            patch("terok_executor.container.build.build_base_images") as mock_per_agent,
+            patch("terok_executor.container.build.build_base_images") as mock_build,
         ):
             tag = auth._resolve_host_auth_image("claude")
         assert tag == "terok-l1-cli:ubuntu-24.04"
-        mock_ensure.assert_called_once()
-        mock_per_agent.assert_not_called()
+        mock_build.assert_called_once()
+        assert mock_build.call_args.kwargs["agents"] == built
+        assert mock_build.call_args.kwargs["tag_as_default"] is True
 
     def test_one_choice_builds_minimal_per_agent(self) -> None:
         """[1] builds only the per-agent L1, not the full default."""
@@ -604,7 +608,6 @@ class TestResolveHostAuthImage:
                 return_value="ubuntu:24.04",
             ),
             patch("builtins.input", return_value="1"),
-            patch("terok.lib.integrations.executor.ImageBuilder.ensure_default_l1") as mock_ensure,
             patch("terok_executor.container.build.build_base_images") as mock_per_agent,
         ):
             tag = auth._resolve_host_auth_image("codex")
@@ -615,7 +618,7 @@ class TestResolveHostAuthImage:
         assert kwargs.get("agents") == ("codex",) or mock_per_agent.call_args.args[1:] == (
             ("codex",),
         )
-        mock_ensure.assert_not_called()
+        assert not kwargs.get("tag_as_default")
 
     def test_n_choice_aborts(self) -> None:
         """[n] exits with the build-hint message."""
@@ -639,6 +642,107 @@ class TestResolveHostAuthImage:
         ):
             auth._resolve_host_auth_image("codex")
         assert "terok project build" in str(exc.value) or "terok executor" in str(exc.value)
+
+    @staticmethod
+    def _configured_l1(agents: tuple[str, ...]) -> str:
+        """The tag a build of *agents* gives its L1 — a project build makes no other."""
+        from terok.lib.integrations.executor import AgentRoster, ImageBuilder
+
+        return ImageBuilder("ubuntu:24.04").l1_tag(AgentRoster.shared().resolve_selection(agents))
+
+    def test_uses_the_configured_selection_under_its_own_tag(self) -> None:
+        """A host that has built a project has the configured L1, without the alias."""
+        from terok.lib.domain import auth
+
+        built = self._configured_l1(("claude", "codex"))
+        with (
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_base_image",
+                return_value="ubuntu:24.04",
+            ),
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_agents",
+                return_value="claude,codex",
+            ),
+            patch("terok.lib.domain.auth.image_exists", side_effect=lambda tag: tag == built),
+            patch(
+                "terok.lib.integrations.executor.ImageBuilder.image_agents",
+                return_value={"claude", "codex"},
+            ),
+        ):
+            assert auth.find_host_auth_image("codex") == built
+
+    def test_configured_selection_without_the_provider_is_not_used(self) -> None:
+        """The configured L1 serves a login only when its label names the provider."""
+        from terok.lib.domain import auth
+
+        built = self._configured_l1(("codex",))
+        with (
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_base_image",
+                return_value="ubuntu:24.04",
+            ),
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_agents",
+                return_value="codex",
+            ),
+            patch("terok.lib.domain.auth.image_exists", side_effect=lambda tag: tag == built),
+            patch(
+                "terok.lib.integrations.executor.ImageBuilder.image_agents",
+                return_value={"codex"},
+            ),
+        ):
+            assert auth.find_host_auth_image("claude") is None
+
+    def test_unknown_agent_in_the_selection_does_not_break_the_lookup(self) -> None:
+        """A selection that builds no image leaves the other two images in the search."""
+        from terok.lib.domain import auth
+
+        with (
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_base_image",
+                return_value="ubuntu:24.04",
+            ),
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_agents",
+                return_value="claude,nonesuch",
+            ),
+            patch(
+                "terok.lib.domain.auth.image_exists",
+                side_effect=lambda tag: tag == "terok-l1-cli:ubuntu-24.04-claude",
+            ),
+            patch("terok.lib.integrations.executor.ImageBuilder.image_agents", return_value=set()),
+        ):
+            assert auth.find_host_auth_image("claude") == "terok-l1-cli:ubuntu-24.04-claude"
+
+    def test_full_image_refuses_a_selection_without_the_provider(self) -> None:
+        """No build starts for an image that could not run the provider's login."""
+        from terok.lib.domain import auth
+
+        with (
+            patch(
+                "terok.lib.integrations.executor.ExecutorConfigView.image_agents",
+                return_value="codex",
+            ),
+            patch("terok_executor.container.build.build_base_images") as mock_build,
+            pytest.raises(SystemExit, match="image.agents"),
+        ):
+            auth.build_host_auth_image("claude")
+        mock_build.assert_not_called()
+
+    def test_build_failure_ends_with_its_reason(self) -> None:
+        """A failed build reaches the operator as its message, not as a traceback."""
+        from terok.lib.domain import auth
+        from terok.lib.integrations.executor import BuildError
+
+        with (
+            patch(
+                "terok_executor.container.build.build_base_images",
+                side_effect=BuildError("podman build failed"),
+            ),
+            pytest.raises(SystemExit, match="podman build failed"),
+        ):
+            auth.build_host_auth_image("claude", minimal=True)
 
     def test_uses_configured_base_image(self) -> None:
         """Honors ``image.base_image`` from config — not hardcoded ubuntu."""

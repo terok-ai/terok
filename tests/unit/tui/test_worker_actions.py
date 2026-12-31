@@ -42,6 +42,19 @@ def test_build_variants_pass_the_right_flags() -> None:
     ]
 
 
+@pytest.mark.parametrize("minimal", [False, True])
+def test_build_auth_image_builds_and_names_the_image(
+    minimal: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``build_auth_image`` builds the login's image and prints its tag into the log."""
+    with mock.patch(
+        "terok.lib.api.agents.build_host_auth_image", return_value="terok-l1-cli:test"
+    ) as m:
+        worker_actions.build_auth_image("claude", minimal)
+    m.assert_called_once_with("claude", minimal=minimal)
+    assert "terok-l1-cli:test" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("comment", [None, "deploy"])
 def test_init_ssh_provisions_and_summarizes(comment: str | None) -> None:
     """``init_ssh`` provisions a key then renders its summary."""

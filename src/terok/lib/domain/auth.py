@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from terok_util import open_untrusted_directory, remove_untrusted_file
 
@@ -30,6 +31,9 @@ from terok.lib.integrations.executor import (
 from ..core.images import project_cli_image
 from ..orchestration.image import image_exists
 from .vault import vault_db
+
+if TYPE_CHECKING:
+    from terok.lib.integrations.executor import ImageBuilder
 
 
 def auth_provider_aliases() -> dict[str, str]:
@@ -413,34 +417,33 @@ def find_host_auth_image(provider: str) -> str | None:
     """Return an existing L1 image suitable for host-wide *provider* auth.
 
     Non-interactive: returns ``None`` when no matching L1 image exists
-    and the provider's login needs one.  TUI callers handle the
-    missing-image case themselves (notify, push a build screen, etc.)
-    rather than going through the CLI's interactive build prompt in
-    ``_resolve_host_auth_image``.
+    and the provider's login needs one.  Callers then offer
+    [`build_host_auth_image`][terok.lib.domain.auth.build_host_auth_image],
+    each in its own way: the CLI asks on the terminal, the TUI in a dialog.
+
+    Three images qualify, in this order: the default alias, the L1 of the
+    configured agent selection under its own tag, and the L1 that holds
+    *provider* alone.  A project build makes the second one without the
+    alias, so a host that has built a project needs no further build.
 
     For API-key-only providers (``supports_login`` is False), no
     container will ever launch, so any L1 tag is fine — returns the
     default alias unconditionally.
     """
-    from terok.lib.integrations.executor import (
-        DEFAULT_BASE_IMAGE,
-        ExecutorConfigView,
-        ImageBuilder,
-    )
+    from terok.lib.integrations.executor import ImageBuilder
 
     info = load_auth_providers().get(provider)
     needs_container = info is not None and info.supports_login
 
-    base = ExecutorConfigView.image_base_image() or DEFAULT_BASE_IMAGE
-    builder = ImageBuilder(base)
+    builder = _host_auth_builder()
     default_alias = builder.l1_tag()
-    per_agent = builder.l1_tag((provider,))
 
-    # Default alias is reserved for the user's configured set; trust it
-    # iff it actually contains the requested provider.
-    if image_exists(default_alias) and provider in ImageBuilder.image_agents(default_alias):
-        return default_alias
-    if image_exists(per_agent):
+    # Both tags stand for the user's configured set; trust either iff it
+    # actually contains the requested provider.
+    for image in filter(None, (default_alias, _configured_l1_tag(builder))):
+        if image_exists(image) and provider in ImageBuilder.image_agents(image):
+            return image
+    if image_exists(per_agent := builder.l1_tag((provider,))):
         return per_agent
     if not needs_container:
         # API-key-only providers never launch a container, so any tag is fine.
@@ -448,17 +451,89 @@ def find_host_auth_image(provider: str) -> str | None:
     return None
 
 
+def host_auth_image_tags(provider: str) -> tuple[str, str]:
+    """Return the tags of the two images that a host-wide *provider* login can build.
+
+    The first holds every agent of the configured selection and takes the
+    default alias.  The second holds *provider* alone.
+    """
+    builder = _host_auth_builder()
+    return builder.l1_tag(), builder.l1_tag((provider,))
+
+
+def build_host_auth_image(provider: str, *, minimal: bool = False) -> str:
+    """Build an L1 image for the host-wide *provider* login and return its tag.
+
+    The default is the image with every agent of the configured selection
+    (``image.agents``) on the configured base image.  It takes the default
+    alias, so the login of every other provider uses it too.  An alias
+    that an earlier selection left behind moves to the new image.  With
+    *minimal* the image holds *provider* alone, which builds faster.
+
+    An image that exists is not built again.  A build that cannot give
+    *provider* an image ends in ``SystemExit`` with the reason: the build
+    fails, or the configured selection does not include *provider*.
+    """
+    from terok.lib.integrations.executor import AgentRoster, BuildError
+
+    builder = _host_auth_builder()
+    try:
+        if minimal:
+            builder.build_base(agents=(provider,))
+            return builder.l1_tag((provider,))
+        agents = _configured_agents()
+        if provider not in AgentRoster.shared().resolve_selection(agents):
+            raise SystemExit(
+                f"The configured agent selection (image.agents) does not include {provider}.  "
+                f"Add it with 'terok agents set', or build the image with {provider} alone."
+            )
+        builder.build_base(agents=agents, tag_as_default=True)
+        return builder.l1_tag()
+    except (BuildError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def _host_auth_builder() -> ImageBuilder:
+    """The image builder for the base image of the global configuration.
+
+    A user whose projects run on Fedora must not get a stray Ubuntu L1 for
+    the sake of a login.
+    """
+    from terok.lib.integrations.executor import (
+        DEFAULT_BASE_IMAGE,
+        ExecutorConfigView,
+        ImageBuilder,
+    )
+
+    return ImageBuilder(ExecutorConfigView.image_base_image() or DEFAULT_BASE_IMAGE)
+
+
+def _configured_l1_tag(builder: ImageBuilder) -> str | None:
+    """The tag that a build of the configured agent selection gives its L1.
+
+    ``None`` when the selection names an agent that the roster does not
+    have: such a selection builds no image.
+    """
+    from terok.lib.integrations.executor import AgentRoster
+
+    try:
+        return builder.l1_tag(AgentRoster.shared().resolve_selection(_configured_agents()))
+    except ValueError:
+        return None
+
+
+def _configured_agents() -> str | tuple[str, ...]:
+    """The agent selection of the global configuration, as the image builder takes it."""
+    from terok.lib.integrations.executor import AgentRoster, ExecutorConfigView
+
+    return AgentRoster.parse_selection(ExecutorConfigView.image_agents() or "all")
+
+
 def _resolve_host_auth_image(provider: str) -> str:
     """Pick (or build) an L1 image suitable for host-wide ``terok auth``.
 
-    Reads ``image.base_image`` and ``image.agents`` from the user's
-    global config so a Fedora-projects user doesn't end up with a stray
-    ``terok-l1-cli:ubuntu-24.04`` just for auth.  The L1 default-alias
-    is *only* set by builds invoked with ``tag_as_default=True``, so if
-    it exists we know it contains the user's configured agent set —
-    we still verify via the ``ai.terok.agents`` OCI label and fall
-    through to a build if the alias is stale.
-
+    An existing image is used as it is (see
+    [`find_host_auth_image`][terok.lib.domain.auth.find_host_auth_image]).
     When a build is required, the user gets a three-way prompt:
 
     - **[Y]** (default, recommended) — build the full default L1 with
@@ -472,21 +547,11 @@ def _resolve_host_auth_image(provider: str) -> str:
 
     from rich.console import Console
 
-    from terok.lib.integrations.executor import (
-        DEFAULT_BASE_IMAGE,
-        ExecutorConfigView,
-        ImageBuilder,
-    )
-
     existing = find_host_auth_image(provider)
     if existing is not None:
         return existing
 
-    base = ExecutorConfigView.image_base_image() or DEFAULT_BASE_IMAGE
-    agents = ExecutorConfigView.image_agents() or "all"
-    builder = ImageBuilder(base)
-    default_alias = builder.l1_tag()
-    per_agent = builder.l1_tag((provider,))
+    default_alias, per_agent = host_auth_image_tags(provider)
 
     hint = (
         "No agent image present.  Build one with: terok image build "
@@ -521,11 +586,8 @@ def _resolve_host_auth_image(provider: str) -> str:
 
     if answer in ("n", "no"):
         raise SystemExit(hint)
-    if answer == "1":
-        ImageBuilder(base).build_base(agents=(provider,))
-        return per_agent
     # Anything else (including empty input) → recommended path.
-    return ImageBuilder(base).ensure_default_l1(agents)
+    return build_host_auth_image(provider, minimal=answer == "1")
 
 
 __all__ = [
@@ -533,7 +595,9 @@ __all__ = [
     "authenticate",
     "authenticated_entries",
     "available_auth_modes",
+    "build_host_auth_image",
     "find_host_auth_image",
+    "host_auth_image_tags",
     "resolve_auth_provider",
     "resolve_credential_routing",
     "stored_credential_entries",

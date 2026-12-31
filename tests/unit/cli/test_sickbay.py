@@ -1125,6 +1125,17 @@ class TestCheckAgentCredentials:
         assert "terok auth claude" in detail
         assert "egress firewall" in detail
 
+    def test_an_exposed_login_is_not_behind_the_firewall(self) -> None:
+        """An exposed agent asks for its login itself, so the row names no firewall."""
+        with unittest.mock.patch(
+            "terok.lib.core.config.is_claude_oauth_exposed", return_value=True
+        ):
+            sev, _label, detail = self._run([self._project("alpha")], {None: frozenset()})
+        assert sev == "warn"
+        assert "terok auth claude" in detail
+        assert "asks for its login" in detail
+        assert "egress firewall" not in detail
+
     def test_shared_projects_share_one_finding(self) -> None:
         """Every shared-scope project reads the host-wide bucket: one gap, named once."""
         projects = [self._project("alpha"), self._project("beta")]
