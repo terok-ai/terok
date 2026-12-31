@@ -109,15 +109,9 @@ def get_project_state(
                 log_warning(f"Template comparison failed for {project_name}: {exc}")
                 dockerfiles_old = False
 
-    images_old = False
     stale_layers: list[str] = []
     if has_images and has_dockerfiles:
-        if dockerfiles_old:
-            images_old = True
-            stale_layers = ["l0", "l1", "l2"]
-        else:
-            stale_layers = _detect_stale_layers(project, rendered)
-            images_old = bool(stale_layers)
+        stale_layers = _detect_stale_layers(project, rendered)
 
     # SSH: consider SSH "ready" when the scope has at least one assigned key
     # in the vault DB.  The old on-disk SSH directory no longer exists.
@@ -154,7 +148,7 @@ def get_project_state(
         "dockerfiles": has_dockerfiles,
         "dockerfiles_old": dockerfiles_old,
         "images": has_images,
-        "images_old": images_old,
+        "images_old": bool(stale_layers),
         "stale_layers": stale_layers,
         "ssh": has_ssh,
         "gate": has_gate,
