@@ -126,6 +126,7 @@ class TestProjectInit:
         project = _make_init_project_mock()
         mock_get_project.return_value = project
         call_order: list[str] = []
+        project.ensure_shared_dir.side_effect = lambda: call_order.append("share")
         project.provision_ssh_key.side_effect = lambda *a, **kw: (
             call_order.append("ssh"),
             _FAKE_SSH_INIT_RESULT,
@@ -145,7 +146,7 @@ class TestProjectInit:
 
         cmd_project_init("proj1")
 
-        assert call_order == ["ssh", "summarize", "pause", "generate", "build", "gate"]
+        assert call_order == ["share", "ssh", "summarize", "pause", "generate", "build", "gate"]
 
     @_patch_init_steps
     def test_cmd_project_init_gate_failure_raises(

@@ -28,10 +28,12 @@ this project's tasks** by default. Accepting writes `shared_dir: true` at
 the top level of `project.yml`. Declining leaves it out. Existing projects
 are unchanged: an absent key or `false` disables the share.
 
-With `true`, terok creates `_shared/` under the project's tasks root on
-first use. You can also set `shared_dir` to an absolute host directory.
-Run `terok project list` to see the configured host path as `shared=…`.
-Sealed tasks never mount the share.
+With `true`, the share is `_shared/` under the project's tasks root.
+You can also set `shared_dir` to an absolute host directory. Project
+initialization creates the directory if needed, so you can put files
+there before starting the first task. Run `terok project list` to see the
+host path as `shared=…`. If you skip initialization, task launch still
+creates a missing directory. Sealed projects neither create nor mount the share.
 
 When mounted, the share is available as `$TEROK_SHARED_DIR` (`/shared`).
 The bundled instructions ask agents to save standalone deliverables under

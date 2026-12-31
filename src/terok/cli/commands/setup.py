@@ -482,7 +482,7 @@ def _ensure_shell_completions() -> None:
 
 
 def cmd_project_init(project_name: str) -> None:
-    """Full project setup: ssh-init, generate, build, gate-sync.
+    """Prepare the project share, then run ssh-init, generate, build and gate-sync.
 
     The final gate-sync step is skipped when ``gate.enabled`` is false in
     project.yml — the container fetches directly from upstream (or runs
@@ -494,6 +494,8 @@ def cmd_project_init(project_name: str) -> None:
     require_project_exists(project_name)
 
     project = get_project(project_name)
+    project.ensure_shared_dir()
+
     print("==> Initializing SSH...")
     summarize_ssh_init(project.provision_ssh_key(comment=prompt_ssh_key_comment(project)))
     project.pause_for_ssh_key_registration_if_needed()

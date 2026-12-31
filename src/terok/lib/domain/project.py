@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from terok_util import UnsafePathError, open_untrusted_directory
+from terok_util import UnsafePathError, ensure_dir_writable, open_untrusted_directory
 
 from terok.lib.integrations.executor import (
     AGENTS_LABEL,
@@ -869,6 +869,11 @@ class Project:
         return delete_project(self._config.name)
 
     # --- Infrastructure ---
+
+    def ensure_shared_dir(self) -> None:
+        """Prepare the writable project share before the first task runs."""
+        if (path := self._config.task_shared_dir) is not None:
+            ensure_dir_writable(path, "Project share")
 
     def generate_dockerfiles(self) -> None:
         """Render and write Dockerfiles for this project."""

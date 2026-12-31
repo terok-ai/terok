@@ -11,13 +11,16 @@ to preserve.
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-from tests.test_utils import project_env
+from tests.test_utils import project_env, write_project
 
+from terok.lib.core.config import user_projects_dir
 from terok.lib.domain.project import Project, get_project
+from terok.lib.util.host_cmd import SHARED_DIRNAME
 
 _PROJ = "demoproj"
 
@@ -141,6 +144,47 @@ def test_name_delegations(call, symbol, expected) -> None:  # type: ignore[no-un
     with mock.patch(symbol) as m:
         call(_project())
     assert m.call_args == expected
+
+
+class TestProjectShare:
+    """Project initialization prepares only the share that tasks can mount."""
+
+    @pytest.mark.parametrize(
+        ("yaml", "enabled"),
+        [
+            ("shared_dir: true", True),
+            ("shared_dir: false", False),
+            ("{}", False),
+            ("project:\n  isolation: sealed\nshared_dir: true", False),
+        ],
+    )
+    def test_default_share_before_first_task(self, yaml: str, enabled: bool) -> None:
+        write_project(user_projects_dir(), _PROJ, yaml)
+        project = get_project(_PROJ)
+        share = project.config.tasks_root / SHARED_DIRNAME
+        assert not share.exists()
+
+        project.ensure_shared_dir()
+
+        assert share.is_dir() is enabled
+
+    def test_custom_share_preserves_files_on_reinit(self, tmp_path: Path) -> None:
+        share = tmp_path / "custom"
+        write_project(user_projects_dir(), _PROJ, f"shared_dir: {share}")
+        project = get_project(_PROJ)
+        project.ensure_shared_dir()
+        data = share / "input"
+        data.write_text("ready")
+
+        project.ensure_shared_dir()
+
+        assert data.read_text() == "ready"
+
+    def test_file_in_place_of_share_stops_init(self, tmp_path: Path) -> None:
+        share = tmp_path / "file"
+        share.touch()
+        with pytest.raises(SystemExit, match="Project share"):
+            _project(task_shared_dir=share).ensure_shared_dir()
 
 
 class TestAgentManagerInstructions:
