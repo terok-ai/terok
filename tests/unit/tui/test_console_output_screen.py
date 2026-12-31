@@ -12,6 +12,7 @@ selecting a row opens that entry's
 from __future__ import annotations
 
 import pytest
+from rich.spinner import SPINNERS
 from textual.app import App, ComposeResult
 from textual.widgets import Button, Label, ListView
 
@@ -167,6 +168,14 @@ class _CounterHost(App):
         yield Button("After", id="after")
 
 
+_SPINNER_FRAMES = SPINNERS["dots"]["frames"]
+
+
+def _counter_text(counter: BackgroundActions) -> str:
+    """Return the counter's visible text, with the current spinner frame if one turns."""
+    return counter.render_line(0).text
+
+
 @pytest.mark.asyncio
 async def test_counter_tracks_active_and_waiting_and_opens_list_without_tab_focus() -> None:
     """The counter remains clickable at zero and never enters the focus chain."""
@@ -174,7 +183,7 @@ async def test_counter_tracks_active_and_waiting_and_opens_list_without_tab_focu
     app = _CounterHost(registry)
     async with app.run_test() as pilot:
         counter = app.query_one(BackgroundActions)
-        assert "0 active" in str(counter.render())
+        assert "0 active" in _counter_text(counter)
         app.query_one("#before").focus()
         await pilot.press("tab")
         assert app.focused is app.query_one("#after")
@@ -183,15 +192,50 @@ async def test_counter_tracks_active_and_waiting_and_opens_list_without_tab_focu
         first.add_input("key", lambda: None)
         first.add_input("other", lambda: None)
         await pilot.pause()
-        assert "2 active · 1 needs input" in str(counter.render())
+        assert "2 active · 1 needs input" in _counter_text(counter)
         assert counter.has_class("needs-input")
         second.finish(0)
         first.finish(1)
         await pilot.pause()
-        assert "0 active" in str(counter.render())
+        assert "0 active" in _counter_text(counter)
         assert not counter.has_class("needs-input")
         await pilot.click("#background-actions")
         assert isinstance(app.screen, ConsoleOutputScreen)
+
+
+@pytest.mark.asyncio
+async def test_counter_spins_only_while_an_action_works() -> None:
+    """The spinner stops when the one active action waits for input, and when it ends."""
+    registry = ConsoleLogRegistry()
+    app = _CounterHost(registry)
+    async with app.run_test() as pilot:
+        counter = app.query_one(BackgroundActions)
+
+        async def spins() -> bool:
+            await pilot.pause()
+            return bool(counter.auto_refresh) and _counter_text(counter)[0] in _SPINNER_FRAMES
+
+        assert not await spins()
+        entry = registry.create("Build", ["x"], "x")
+        assert await spins()
+        entry.add_input("key", lambda: None)
+        assert not await spins()
+        entry.remove_input("key")
+        assert await spins()
+        entry.finish(0)
+        assert not await spins()
+
+
+@pytest.mark.asyncio
+async def test_counter_does_not_spin_without_animations() -> None:
+    """An operator who turned animations off gets the plain count."""
+    registry = ConsoleLogRegistry()
+    app = _CounterHost(registry)
+    app.animation_level = "none"
+    async with app.run_test() as pilot:
+        registry.create("Build", ["x"], "x")
+        await pilot.pause()
+        assert _counter_text(app.query_one(BackgroundActions)).strip() == "1 active"
 
 
 @pytest.mark.asyncio
@@ -272,9 +316,9 @@ async def test_counter_keeps_a_failure_until_its_log_is_shown() -> None:
         entry = registry.create("Starting CLI container", ["x"], "x")
         entry.finish(1)
         await pilot.pause()
-        assert "0 active · 1 failed" in str(counter.render())
+        assert "0 active · 1 failed" in _counter_text(counter)
         assert counter.has_class("failed")
         await pilot.app.push_screen(WorkerLogScreen(entry))
         await pilot.pause()
-        assert "failed" not in str(counter.render())
+        assert "failed" not in _counter_text(counter)
         assert not counter.has_class("failed")

@@ -1513,7 +1513,8 @@ Dismissal does not cancel the workflow; a failed step stops subsequent steps.
 The bottom-right **active** counter opens **Console output**, also available
 through `Ctrl+P`. The counter accepts mouse clicks but is skipped by Tab.
 It counts unfinished console actions, including actions waiting for input,
-not periodic status-refresh workers. A failed action stays counted as **failed**
+not periodic status-refresh workers. A spinner beside it turns while an action
+works, and stops when every active action waits for your input. A failed action stays counted as **failed**
 after its notification fades, until its log has been shown or its offer taken.
 The list updates live and marks actions as running, needing input, done, or
 failed. Logs remain available for the current TUI session; background execution

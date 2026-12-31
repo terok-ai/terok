@@ -3156,23 +3156,25 @@ class TestSelinuxFixDispatch:
         """``_run_setup_subprocess`` routes exit code 5 into ``_offer_selinux_fix``."""
         _, app_class = import_app()
         # Plain Mock (no spec) — the methods we exercise touch
-        # ``self.notify`` and ``self.push_screen`` from Textual's App
+        # ``self.notify`` and ``self.push_screen_wait`` from Textual's App
         # base, which a spec'd mock doesn't auto-include.
         instance = mock.Mock()
         instance.dispatch_console_command.return_value = self._entry(exit_code=5)
-        instance.push_screen = mock.AsyncMock()
+        instance.push_screen_wait = mock.AsyncMock()
         instance._offer_selinux_fix = mock.AsyncMock(return_value=True)
         instance._ensure_credentials_provisioned = mock.AsyncMock(return_value=True)
         result = run(app_class._run_setup_subprocess(instance))
         assert result is True
         instance._offer_selinux_fix.assert_awaited_once()
+        (log,) = instance.push_screen_wait.await_args.args
+        assert not log._hideable, "the setup log stays in front until setup has finished"
 
     def test_exit_nonzero_non_5_skips_selinux_fix(self) -> None:
         """A generic phase failure (exit 1) notifies + returns False — no SELinux modal."""
         _, app_class = import_app()
         instance = mock.Mock()
         instance.dispatch_console_command.return_value = self._entry(exit_code=1)
-        instance.push_screen = mock.AsyncMock()
+        instance.push_screen_wait = mock.AsyncMock()
         instance._offer_selinux_fix = mock.AsyncMock()
         instance._ensure_credentials_provisioned = mock.AsyncMock(return_value=True)
         result = run(app_class._run_setup_subprocess(instance))
@@ -3185,7 +3187,7 @@ class TestSelinuxFixDispatch:
         _, app_class = import_app()
         instance = mock.Mock()
         instance.dispatch_console_command.return_value = self._entry(exit_code=0)
-        instance.push_screen = mock.AsyncMock()
+        instance.push_screen_wait = mock.AsyncMock()
         instance._offer_selinux_fix = mock.AsyncMock()
         instance._ensure_credentials_provisioned = mock.AsyncMock(return_value=True)
         result = run(app_class._run_setup_subprocess(instance))
@@ -3199,7 +3201,6 @@ class TestSelinuxFixDispatch:
         _, app_class = import_app()
         instance = mock.Mock()
         instance.push_screen_wait = mock.AsyncMock(return_value=SelinuxFixOutcome.INSTALL_POLICY)
-        instance.push_screen = mock.AsyncMock()
         instance.dispatch_console_action.return_value = self._entry(exit_code=0)
         instance._run_setup_subprocess = mock.AsyncMock(return_value=True)
         result = run(app_class._offer_selinux_fix(instance))
@@ -3218,7 +3219,6 @@ class TestSelinuxFixDispatch:
         _, app_class = import_app()
         instance = mock.Mock()
         instance.push_screen_wait = mock.AsyncMock(return_value=SelinuxFixOutcome.SWITCH_TO_TCP)
-        instance.push_screen = mock.AsyncMock()
         instance.dispatch_console_action.return_value = self._entry(exit_code=0)
         instance._run_setup_subprocess = mock.AsyncMock(return_value=True)
         result = run(app_class._offer_selinux_fix(instance))
@@ -3251,7 +3251,6 @@ class TestSelinuxFixDispatch:
         _, app_class = import_app()
         instance = mock.Mock()
         instance.push_screen_wait = mock.AsyncMock(return_value=SelinuxFixOutcome.INSTALL_POLICY)
-        instance.push_screen = mock.AsyncMock()
         instance.dispatch_console_action.return_value = self._entry(exit_code=1)
         instance._run_setup_subprocess = mock.AsyncMock()
         result = run(app_class._offer_selinux_fix(instance))

@@ -747,10 +747,8 @@ if _HAS_TEXTUAL:
         async def _run_setup_subprocess(self) -> bool:
             """Stream ``terok setup`` through a ``WorkerLogScreen``; True on exit 0.
 
-            The view is pushed non-blocking and the *entry* — not the
-            screen — is awaited: hiding the log to the background must
-            not stop the first-run flow from chaining into the wizard
-            once setup actually finishes.
+            The log stays in front until setup has finished and the operator
+            closes it, so that the next dialog does not cover the result.
 
             Exit code 5 — every install phase succeeded but the SELinux
             policy is still missing on a socket-mode host — routes through
@@ -766,8 +764,7 @@ if _HAS_TEXTUAL:
             if not await self._ensure_credentials_provisioned():
                 return False
             entry = self.dispatch_console_command(["terok", "setup"], title="Running terok setup")
-            await self.push_screen(WorkerLogScreen(entry))
-            await entry.wait()
+            await self.push_screen_wait(WorkerLogScreen(entry, hideable=False))
             if entry.ok:
                 return True
             if entry.exit_code == _EXIT_MANUAL_STEP_NEEDED:
@@ -1246,11 +1243,10 @@ if _HAS_TEXTUAL:
                     "terok.tui.worker_actions:selinux_switch_to_tcp",
                     title="Switching services.mode to tcp",
                 )
-            await self.push_screen(WorkerLogScreen(entry))
-            await entry.wait()
+            await self.push_screen_wait(WorkerLogScreen(entry, hideable=False))
             if not entry.ok:
                 self.notify(
-                    "The remediation step failed — see the log view for details.",
+                    "The remediation step failed — Console output has the details.",
                     severity="error",
                     timeout=15,
                 )

@@ -29,6 +29,10 @@ offers them however it was opened.
 Escape mirrors the button.  Because dismissing never kills the action,
 Escape is safe at any time — unlike the old owns-the-process screen,
 which had to refuse mid-run dismissal.
+
+An action that everything else waits for, such as ``terok setup``, opens
+its log with ``hideable=False``: no Hide button and no Escape until the
+action has finished.
 """
 
 from __future__ import annotations
@@ -108,16 +112,19 @@ class WorkerLogScreen(ModalScreen[None]):
     }
     """
 
-    def __init__(self, entry: ConsoleLogEntry) -> None:
+    def __init__(self, entry: ConsoleLogEntry, *, hideable: bool = True) -> None:
         """Create the modal as a view over an existing *entry*.
 
         Args:
             entry: The [`ConsoleLogEntry`][terok.tui.console_log.ConsoleLogEntry]
                 to display.  It may be still running or already
                 finished — both are handled on mount.
+            hideable: Whether the operator may leave the log while the
+                action still runs.
         """
         super().__init__()
         self._entry = entry
+        self._hideable = hideable
         self._unsubscribe: Callable[[], None] | None = None
         self._unsubscribe_state: Callable[[], None] | None = None
 
@@ -142,10 +149,7 @@ class WorkerLogScreen(ModalScreen[None]):
             self._unsubscribe = self._entry.subscribe(self._append_line, self._on_entry_finished)
         else:
             self._render_finished()
-        # Focus the dismiss button so Enter dismisses immediately — the
-        # viewer is read-only otherwise, so there's no other useful
-        # focus target.
-        self.query_one("#worker-log-close", Button).focus()
+        self._offer_close()
         self._update_offers()
         self._unsubscribe_state = self._entry.subscribe_state(self._update_offers)
 
@@ -157,6 +161,22 @@ class WorkerLogScreen(ModalScreen[None]):
         if self._unsubscribe_state is not None:
             self._unsubscribe_state()
             self._unsubscribe_state = None
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Refuse Escape for as long as the log has to stay in front."""
+        return action != "dismiss" or self._may_close
+
+    @property
+    def _may_close(self) -> bool:
+        """Whether the operator may leave this log now."""
+        return self._hideable or not self._entry.running
+
+    def _offer_close(self) -> None:
+        """Show the dismiss button once it may be used, focused so that Enter presses it."""
+        button = self.query_one("#worker-log-close", Button)
+        button.display = self._may_close
+        if button.display:
+            button.focus()
 
     def _update_offers(self) -> None:
         """Expose pending questions and the offered remedy without taking focus."""
@@ -203,6 +223,8 @@ class WorkerLogScreen(ModalScreen[None]):
     def _on_entry_finished(self) -> None:
         """The entry finished while this view was open — reflect it in the button."""
         self._render_finished()
+        if not self._hideable:
+            self._offer_close()
 
     def _render_finished(self) -> None:
         """Relabel the button to the entry's terminal state and spell out any remedy."""
